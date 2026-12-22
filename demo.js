@@ -31,13 +31,9 @@ const DEMO = (() => {
       p.porEstilo[e] = new Set(ETAPAS);
       p.montados[e] = new Set(d.detalle[e].finales.map((f) => f.nombre));
     }
-    // más proyectos en distintos puntos del proceso, con las imágenes del mismo corto (kf: qué fotograma hace de portada)
-    const IMG = ["referencias", "vistas"], KF = [...IMG, "keyframes"], VID = [...KF, "video"];
-    sembrar("hilo-en-el-cielo", "Un hilo en el cielo", 5, 2, AUDIO, { anime: VID, realista: KF }, ["anime"]);
-    sembrar("la-hora-dorada", "La hora dorada", 9, 3, ["musica"], { realista: KF });
+    // otros tres con las imágenes del mismo corto, cada uno con su estilo y su portada (kf: qué fotograma): uno terminado,
+    // uno solo en la nube y uno a medias con varias escenas
     sembrar("lana-y-viento", "Lana y viento", 14, 1, AUDIO, { croche: ETAPAS }, ["croche"]);
-    sembrar("molino-dormido", "El molino dormido", 1, 0, [], { animacion2d: IMG });
-    sembrar("carta-al-abuelo", "Carta al abuelo", 0.1, 0, [], null);
     sembrar("verano-en-la-colina", "Verano en la colina", 40, 3, AUDIO, { anime: ETAPAS }, ["anime"]);
     escenasDeEjemplo();
     nube.set("verano-en-la-colina", { fecha: "2026-11-12 20:05", equipo: "PORTATIL", estado: "solo_nube", guardado: proyectos.get("verano-en-la-colina") });
@@ -61,7 +57,6 @@ const DEMO = (() => {
   function sembrar(slug, titulo, dias, kf, audio, estilos, montados = []) {
     const p = nuevoProyecto(slug, titulo, D.detalle[estiloPrincipal()].relato);
     Object.assign(p, { creado: ahora() - dias * 86400, kf });
-    if (!estilos) { p.encargo = { titulo, fase: "relato", indicaciones: [] }; return; }
     p.guion = true;
     audio.forEach((e) => p.hechas.add(e));
     for (const [e, etapas] of Object.entries(estilos)) {

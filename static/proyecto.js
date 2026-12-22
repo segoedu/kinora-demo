@@ -1,7 +1,7 @@
 "use strict";
 /* Vistas de un proyecto: resumen, guion, etapas (tomas), montaje. Usa las utilidades de app.js y los textos de textos.js. */
 
-const prefs = { descartadas: false, jsonEditar: false, sub: {}, corto: null };
+const prefs = { ref: {}, descartadas: false, jsonEditar: false, sub: {}, corto: null };
 const PASO = Object.fromEntries(PASOS.map((p) => [p.etapa, p]));
 
 /* variante de estilo activa de cada proyecto (se recuerda en el navegador; por defecto, la principal) */
@@ -85,6 +85,10 @@ function elegidaDe(clave) {
 /* pestañas que enseñan juntas dos etapas: la segunda va dentro de lo que genera la primera */
 const JUNTAS = { referencias: "vistas", fotogramas: "keyframes_fin" };
 
+/* Referencias se parte en dos: [nombre, «todos», principio de sus claves] */
+const GRUPO_REF = { personajes: ["Personajes", "Todos", "ref/"], localizaciones: ["Localizaciones", "Todas", "loc/"] };
+const grupoRef = () => (vista.pestaña === "referencias" && GRUPO_REF[vista.sub] ? vista.sub : "");
+
 /* icono de cada subpestaña */
 const ICONO_SUB = { estado: "resumen", storyboard: "storyboard", videos: "video", general: "guion", personajes: "referencias", localizaciones: "lugar", escenas: "proyectos", json: "escribir",
   musica: "audio", voz_diseno: "onda", voz: "voz", animatic: "animatic", final: "montaje", hojas: "hojas", generar: "generar", modelos: "gpu" };
@@ -98,6 +102,10 @@ function subpestañas(pestaña) {
       ["escenas", "Escenas y planos", planosDe().length], ["json", "Editar a mano"]]
     : [["general", "General"], ["json", "Editar a mano"]];
   if (pestaña === "montaje") return [["animatic", "Animatic"], ["final", "Montaje final"], ["hojas", "Hojas de contacto", datos.revision.filter((f) => f.tipo === "imagen").length]];
+  if (pestaña === "referencias" && g?.personajes.length && g.localizaciones.length) return Object.entries(GRUPO_REF).map(([id, [n]]) => {
+    const ids = g[id].map((x) => x.id);
+    return [id, n, `${ids.filter((x) => versionesDe("referencias", x)).length}/${ids.length}`];
+  });
   if (JUNTAS[pestaña]) return [];
   if (pestaña === "corto") return [["generar", "Generar"], ["modelos", "Modelos"]];
   const pasos = PASOS.filter((p) => p.pestaña === pestaña && p.campos);
@@ -582,7 +590,7 @@ function dibujoTodo(etapa, quienes, n) {
 
 /* cabecera de una etapa: vacía, un botón que lo genera todo; a medias, lo que falta */
 function lanzadorEtapa(p, hay, ayuda, ndesc = 0) {
-  const e = progresoDe(p.etapa), previo = previoDe(p.etapa), faltan = hay && !previo ? marcables(p.etapa).filter((q) => !versionesDe(p.etapa, q)) : [];
+  const e = progresoDe(p.etapa), previo = previoDe(p.etapa), faltan = hay && !previo && seMarca(p.etapa) ? marcablesAqui(p.etapa).filter((q) => !versionesDe(p.etapa, q)) : [];
   const [varios, uno, frase] = ARRANQUE[p.etapa], muchos = marcables(p.etapa).length > 1;
   let cab = "";
   if (previo) {
@@ -592,12 +600,12 @@ function lanzadorEtapa(p, hay, ayuda, ndesc = 0) {
     cab = `<form class="arranque gen" data-etapa="${p.etapa}" data-modo="todo">
       <div class="ar-txt"><h3>${esc(muchos ? varios : uno)}</h3><p>${esc(frase)}</p></div><div class="ar-dib" aria-hidden="true"></div>
       <div class="ar-acc"><button type="submit" ${bloqueado()}></button>${ajustesHTML(p.etapa, TOMAS_DEF()[p.etapa] || 1, muchos ? "Versiones de cada uno" : "Versiones")}</div>${avisoMaq}
-      ${muchos ? `<p class="ar-pista">¿Solo algunos? <button type="button" data-elegir-cuales ${bloqueado()}>Elegir cuáles</button></p>` : ""}</form>`;
+      ${seMarca(p.etapa) ? `<p class="ar-pista">¿Solo algunos? <button type="button" data-elegir-cuales ${bloqueado()}>Elegir cuáles</button></p>` : ""}</form>`;
   } else if (faltan.length && e?.aplica) {
-    cab = `<div class="arranque corta"><p>${faltan.length === 1 ? "Falta" : "Faltan"} <b>${faltan.length}</b> de ${marcables(p.etapa).length}.</p><button type="button" data-marcar-faltan="${esc(faltan.join(","))}" data-etapa="${p.etapa}" ${bloqueado()}>${icono("generar")}Generar lo que falta</button></div>`;
+    cab = `<div class="arranque corta"><p>${faltan.length === 1 ? "Falta" : "Faltan"} <b>${faltan.length}</b> de ${marcablesAqui(p.etapa).length}.</p><button type="button" data-marcar-faltan="${esc(faltan.join(","))}" data-etapa="${p.etapa}" ${bloqueado()}>${icono("generar")}Generar lo que falta</button></div>`;
   }
   // la segunda etapa de la pestaña (vistas, fotogramas finales): lo que le falta, si la primera ya está
-  const seg = JUNTAS[p.pestaña], quedan = !cab && seg && seMarca(seg) ? marcables(seg).filter((q) => !versionesDe(seg, q)) : [];
+  const seg = JUNTAS[p.pestaña], quedan = !cab && seg && seMarca(seg) ? marcablesAqui(seg).filter((q) => !versionesDe(seg, q)) : [];
   if (quedan.length) cab = `<div class="arranque corta"><p>${seg === "vistas" ? `Faltan las vistas de <b>${quedan.length}</b> ${quedan.length === 1 ? "personaje" : "personajes"}.` : `${quedan.length === 1 ? "Falta" : "Faltan"} <b>${quedan.length}</b> ${quedan.length === 1 ? "fotograma final" : "fotogramas finales"}.`}</p>
       <button type="button" data-marcar-faltan="${esc(quedan.join(","))}" data-etapa="${seg}" ${bloqueado()}>${icono("generar")}Generar lo que falta</button></div>`;
   const mandos = seMarca(p.etapa) || ndesc ? `<div class="mandos">
@@ -615,7 +623,9 @@ function marcables(etapa) {
   if (etapa === "musica") return [];
   return planos.filter((p) => ({ keyframes_fin: conFin(p), voz: g.con_voz !== false && (p.narracion || p.dialogo), keyframes: true }[etapa] ?? p.modo_video !== "estatico")).map((p) => p.id);
 }
-const seMarca = (etapa) => { const previo = previoDe(etapa); return !(previo && !previo.listos) && marcables(etapa).length > 1; };
+/* los de la parte que se está viendo (en Referencias, personajes o localizaciones) */
+const marcablesAqui = (etapa) => { const g = grupoRef(); return marcables(etapa).filter((id) => !g || datos.guion[g].some((x) => x.id === id)); };
+const seMarca = (etapa) => { const previo = previoDe(etapa); return !(previo && !previo.listos) && marcablesAqui(etapa).length > 1; };
 const casillaSel = (etapa, filtro, nombre) => (GEN.modo && GEN.etapa === etapa && seMarca(etapa) && marcables(etapa).includes(filtro) ? `<input type="checkbox" class="sel" data-sel="${esc(filtro)}" aria-label="Marcar ${esc(nombre || filtro)}" ${GEN.sel.has(filtro) ? "checked" : ""} ${bloqueado()}>` : "");
 /* en la cabecera de una escena o grupo: marca todo lo suyo */
 const casillaGrupo = (etapa, todos) => {
@@ -651,6 +661,7 @@ function pintarSel() {
 /* entrar o salir de «Generar varios»: salen las casillas y la barra, y se esconde lo que es de un solo elemento */
 function modoVarios(si, marcados = [], etapa = "") {
   Object.assign(GEN, { modo: si, sel: new Set(marcados), abierta: null, etapa });
+  if (si && grupoRef()) prefs.ref[vista.sub] = marcados.length === 1 ? marcados[0] : "";
   if (marcados.length) {  // que lo marcado se vea: si es todo de una escena, esa; si no, la película entera
     const de = (datos.guion?.escenas || []).filter((e) => e.planos.some((p) => marcados.includes(p.id)));
     prefs.escena = de.length === 1 ? de[0].id : "";
@@ -809,10 +820,10 @@ function modelosCampo(etapa, titulo = "Modelo") {
 function pintarEtapas(c) {
   const pasos = PASOS.filter((p) => p.pestaña === vista.pestaña && p.campos);
   const etapas = pasos.map((p) => p.etapa);
-  const junta = JUNTAS[vista.pestaña], p = junta ? pasos[0] : pasos.find((x) => x.etapa === vista.sub) || pasos[0], de = `${datos.slug}|${datos.estilo?.id}|${p.etapa}`;
+  const junta = JUNTAS[vista.pestaña], p = junta ? pasos[0] : pasos.find((x) => x.etapa === vista.sub) || pasos[0], grupo = grupoRef(), de = `${datos.slug}|${datos.estilo?.id}|${p.etapa}|${grupo}`;
   if (GEN.de !== de) Object.assign(GEN, { de, modo: false, sel: new Set(), abierta: null, etapa: "" });  // lo marcado es de esta etapa y esta variante
   if (!GEN.modo || !GEN.etapa) GEN.etapa = p.etapa;
-  const items = datos.items.filter((i) => etapas.includes(i.etapa));
+  const items = datos.items.filter((i) => etapas.includes(i.etapa) && (!grupo || i.clave.startsWith(GRUPO_REF[grupo][2])));
   const usados = new Set();
   const resultados = Object.fromEntries((junta ? [p] : pasos).map((x) => [x.etapa, resultadosHTML(x.etapa, items.filter((i) => junta || i.etapa === x.etapa), usados)]));
   const its = items.filter((i) => i.etapa === p.etapa);
@@ -824,9 +835,9 @@ function pintarEtapas(c) {
       (pestaña Guion).</section>`;
   } else {
     const resto = items.filter((i) => !usados.has(i.clave)).map((i) => [i, esc(i.clave)]);
-    cuerpo = `<section class="paso-bloque ${GEN.modo ? "eligiendo" : ""}">${lanzadorEtapa(p, its.length > 0, ayudaHTML(INTRO[vista.pestaña] + (p.etapa === "acabado" ? tablaCalidades() : "")), ndesc)}
-      <div class="resultados ${its.length ? "" : "vacios"}">${selectorEscenas(p.etapa)}${resultados[p.etapa]}
-      ${resto.length && (junta || p === pasos[pasos.length - 1]) ? bloque("Otros", "", resto) : ""}${siguienteEscena(p.etapa)}</div>${barraGenHTML(GEN.etapa)}</section>`;
+    cuerpo = `<section class="paso-bloque ${GEN.modo ? "eligiendo" : ""}">${lanzadorEtapa(p, datos.items.some((i) => i.etapa === p.etapa), ayudaHTML(INTRO[vista.pestaña] + (p.etapa === "acabado" ? tablaCalidades() : "")), ndesc)}
+      <div class="resultados ${its.length ? "" : "vacios"}">${selectorEscenas(p.etapa)}${selectorRef()}${resultados[p.etapa]}
+      ${resto.length && (junta || p === pasos[pasos.length - 1]) ? bloque("Otros", "", resto) : ""}${siguienteEscena(p.etapa)}${siguienteRef()}</div>${barraGenHTML(GEN.etapa)}</section>`;
   }
   c.innerHTML = cuerpo;
   c.querySelectorAll("form.gen:not(.barra-gen)").forEach(verGenerar);
@@ -868,10 +879,15 @@ function resultadosHTML(etapa, items, usados) {
   const g = datos.guion, bloques = [], ver = escenaVista(etapa), seVe = (e) => !ver || ver === e.id;
   const etq = (nombre, txt) => `<b>${esc(nombre)}</b><div class="suave pequeño">${esc(txt || "")}</div>`;
   if (etapa === "referencias") {
-    if (g.personajes.length) bloques.push(`<section class="bloque grupo-ref"><div class="bloque-cab">${sello("referencias")}<h3>Personajes</h3>${casillaGrupo(etapa, g.personajes.map((x) => x.id))}</div>
-      ${g.personajes.map((p) => personajeHTML(p, coger(`ref/${p.id}/frente`), p.tipo === "objeto" ? [] : [["Tres cuartos", coger(`ref/${p.id}/tres_cuartos`, true, "vistas")], ["Perfil", coger(`ref/${p.id}/perfil`, true, "vistas")]], etq(p.nombre, p.descripcion_visual))).join("")}</section>`);
-    const locs = g.localizaciones.map((l) => [coger(`loc/${l.id}`), etq(l.id, l.descripcion)]);
-    if (locs.length) bloques.push(bloque("Localizaciones", "", locs, casillaGrupo(etapa, g.localizaciones.map((x) => x.id)), "lugar"));
+    const grupo = grupoRef(), solo = refVista(), ids = (l) => casillaGrupo(etapa, l.map((x) => x.id));
+    // con pestañas, el nombre del grupo ya está arriba; lo que no se está viendo se marca igual como usado
+    const cab = (ic, nombre, l) => (grupo ? (ids(l) ? `<div class="bloque-cab">${ids(l)}</div>` : "") : `<div class="bloque-cab">${sello(ic)}<h3>${nombre}</h3>${ids(l)}</div>`);
+    const grupoHTML = (id, ic, fila) => {
+      const l = g[id].map((x) => [x, fila(x)]);
+      if (l.length && (!grupo || grupo === id)) bloques.push(`<section class="bloque grupo-ref">${cab(ic, GRUPO_REF[id][0], g[id])}${l.filter(([x]) => !solo || solo === x.id).map(([, h]) => h).join("")}</section>`);
+    };
+    grupoHTML("personajes", "referencias", (p) => personajeHTML(p, coger(`ref/${p.id}/frente`), p.tipo === "objeto" ? [] : [["Tres cuartos", coger(`ref/${p.id}/tres_cuartos`, true, "vistas")], ["Perfil", coger(`ref/${p.id}/perfil`, true, "vistas")]], etq(p.nombre, p.descripcion_visual)));
+    grupoHTML("localizaciones", "lugar", (l) => itemHTML(coger(`loc/${l.id}`), etq(l.id, l.descripcion)));
   } else if (etapa === "musica") {
     bloques.push(bloque("", "", [[coger("musica/global"), etq("Banda sonora", g.musica_global)]]));
   } else if (etapa === "voz_diseno") {
@@ -936,6 +952,38 @@ document.addEventListener("click", (ev) => {
   if (desdePie) $("#contenido .escenas-nav").scrollIntoView({ block: "center" });
   else scrollTo(0, y);
   $(`#contenido .escenas-nav [data-escena="${CSS.escape(prefs.escena)}"]`)?.focus({ preventScroll: true });
+});
+
+/* lo mismo en Referencias: con varios personajes o localizaciones, verlos todos o de uno en uno */
+const nombreRef = (x) => { const n = x.nombre || x.id.replace(/_/g, " "); return n[0].toUpperCase() + n.slice(1); };
+const refVista = () => { const g = grupoRef(), v = prefs.ref[g]; return g && datos.guion[g].length > 1 && datos.guion[g].some((x) => x.id === v) ? v : ""; };
+function selectorRef() {
+  const g = grupoRef(), l = g ? datos.guion[g] : [], ver = refVista();
+  if (l.length < 2) return "";
+  const boton = (id, cls, dentro) => `<button type="button" class="esc-op ${cls}" data-ref="${esc(id)}" aria-pressed="${ver === id}">${dentro}</button>`;
+  return `<nav class="escenas-nav refs-nav" aria-label="${GRUPO_REF[g][0]}">${boton("", "toda", `${icono(ICONO_SUB[g])}<b>${GRUPO_REF[g][1]}</b><small>${l.length} ${GRUPO_REF[g][0].toLowerCase()}</small>`)}
+    ${l.map((x) => { const pers = g === "personajes", clave = pers ? `ref/${x.id}/frente` : `loc/${x.id}`;
+      const partes = [versionesDe("referencias", x.id), ...(pers && x.tipo !== "objeto" ? [versionesDe("vistas", x.id)] : [])];
+      return boton(x.id, pers ? `pers ${x.tipo === "objeto" ? "" : "cara"}` : "", `<span class="esc-foto">${img(clave, 400)?.replace(/ data-ver="[^"]*"/, "") || icono(ICONO_SUB[g])}</span>
+        <span class="esc-txt">${esc(nombreRef(x))}</span><span class="esc-tramos" aria-hidden="true">${partes.map((n) => `<i class="${n ? "si" : ""}"></i>`).join("")}</span>`); }).join("")}</nav>`;
+}
+function siguienteRef() {
+  const ver = refVista(), l = ver ? datos.guion[grupoRef()] : [], i = l.findIndex((x) => x.id === ver);
+  if (i < 0) return "";
+  const b = (x, antes, despues) => (x ? `<button type="button" class="sec" data-ref="${esc(x.id)}">${antes}${esc(nombreRef(x))}${despues}</button>` : "<span></span>");
+  return `<div class="esc-pie">${b(l[i - 1], "← ", "")}${b(l[i + 1], "", " →")}</div>`;
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-ref]");
+  if (!b) return;
+  const desdePie = b.closest(".esc-pie"), y = scrollY;
+  prefs.ref[grupoRef()] = b.dataset.ref;
+  pintarEtapas($("#contenido"));
+  const nuevo = $(`#contenido .refs-nav [data-ref="${CSS.escape(b.dataset.ref)}"]`);
+  if (desdePie) $("#contenido .refs-nav").scrollIntoView({ block: "center" });
+  else scrollTo(0, y);
+  nuevo?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  nuevo?.focus({ preventScroll: true });
 });
 
 function etiquetaPlano(p, sub = "") {
