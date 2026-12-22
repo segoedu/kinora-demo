@@ -311,6 +311,12 @@ const medidor = (ic, dato, que, pct = null, nivel = "", titulo = "") => `<div cl
   ${pct == null ? "" : `<span class="me-barra"><i style="width:${pct}%"></i></span>`}</div>`;
 const nivelDe = (pct) => (pct >= 90 ? "rojo" : pct >= 75 ? "ambar" : "verde");
 
+/* «H100 (94 GB)»: el tipo de GPU que se pide a Slurm con la memoria de su tarjeta */
+function gpuConMemoria(tipo, info) {
+  const ts = info?.tarjetas || [], t = ts.find((x) => x.gpu.toLowerCase().includes(tipo.toLowerCase())) || (ts.length === 1 ? ts[0] : null);
+  return esc(tipo.toUpperCase()) + (t ? ` (${t.vram_gb} GB)` : "");
+}
+
 /* tarjetas gráficas: las que tiene y cuánto queda libre (memoria si está encendida; tarjetas sin usar si son de Slurm) */
 function medidorGPU(m, info) {
   const t = (info.tarjetas || [])[0], s = m.slurm, todas = (info.tarjetas || []).map((x) => `${x.n > 1 ? `${x.n} × ` : ""}${x.gpu} (${x.vram_gb} GB de memoria)`).join(" · ");
@@ -319,7 +325,7 @@ function medidorGPU(m, info) {
   else if (t) r.push(medidor("gpu", (info.tarjetas || []).map((x) => `${x.n > 1 ? `${x.n} × ` : ""}${x.vram_gb} GB`).join(" · "), "de memoria gráfica", null, "", todas));
   if (s && !s.vpn) r.push(medidor("varios", "Sin VPN", "no se ven las GPU libres", null, "nulo"));
   else if (s && !s.gpus) r.push(medidor("varios", "Sin respuesta", esc(s.error || "Slurm no contesta"), null, "nulo"));
-  else if (s) for (const [n, [l, tot]] of Object.entries(s.gpus)) r.push(medidor("varios", `${l} de ${tot} libres`, `GPU ${esc(n.toUpperCase())} ahora mismo`, Math.round((100 * (tot - l)) / tot), l ? "verde" : "rojo"));
+  else if (s) for (const [n, [l, tot]] of Object.entries(s.gpus)) r.push(medidor("varios", `${l} de ${tot} libres`, `GPU ${gpuConMemoria(n, info)} ahora mismo`, Math.round((100 * (tot - l)) / tot), l ? "verde" : "rojo"));
   return r.join("");
 }
 
@@ -557,7 +563,7 @@ async function vistaInfra(forzar = false) {
       <div class="medidores">${medidorGPU(m, info)}<div class="disco" data-disco="${esc(m.nombre)}">${DISCO[m.nombre] || medidor("disco", "Disco", "consultando…", null, "nulo")}</div></div>
       ${info.tipo === "slurm" && !on ? `<div class="maq-pedir"><span>Al encenderla pide</span>
         <label><input name="n" type="number" min="1" max="4" value="1" aria-label="Número de GPU"> GPU</label>
-        <label><select name="gpu" aria-label="Tipo de GPU">${info.gpus.map((g) => `<option value="${g}">${g.toUpperCase()}</option>`).join("")}</select></label>
+        <label><select name="gpu" aria-label="Tipo de GPU">${info.gpus.map((g) => `<option value="${g}">${gpuConMemoria(g, info)}</option>`).join("")}</select></label>
         <label>durante <input name="horas" type="number" min="0.5" max="12" step="0.5" value="2" aria-label="Horas"> h</label>
         <small>Es compartida: pide lo justo y apágala al terminar.</small></div>` : ""}
       ${t && t.cmd === "infra" ? `<div class="maq-log"><pre class="log corto" data-log="${t.id}"></pre></div>` : ""}
@@ -598,7 +604,7 @@ document.addEventListener("click", async (ev) => {
         const fila = sw.closest(".maquina");
         const gpu = fila.querySelector("[name=gpu]").value, n = fila.querySelector("[name=n]").value, horas = fila.querySelector("[name=horas]").value;
         argv.push("--gpu", gpu, "--n", n, "--horas", horas);
-        texto = `Se piden ${n} GPU ${gpu} durante ${horas} h en ${nombre} (máquina compartida) y se lanza ComfyUI. Ojo: aún no tiene modelos descargados.`;
+        texto = `Se piden ${n} GPU ${gpuConMemoria(gpu, info)} durante ${horas} h en ${nombre} (máquina compartida) y se lanza ComfyUI. Ojo: aún no tiene modelos descargados.`;
       }
     }
     if ((await preguntar({ titulo: `${on ? "Apagar" : "Encender"} ${nombre}`, texto, ok: on ? "Apagar" : "Encender", tono: on ? "mal" : "bien" })) === null) return;

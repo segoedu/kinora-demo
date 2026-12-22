@@ -29,6 +29,9 @@ function pasosGuionHTML(actual, trabajando = false) {
   }).join("")}</ol>`;
 }
 
+/* nombre de un campo del formulario, con su icono delante */
+const etqCampo = (ic, texto) => `<span class="etq-campo">${icono(ic)}${texto}</span>`;
+
 /* ------------------------------------------------------------ selector de motor */
 const MOTORES_INFO = [
   ["claude", "equipo", "Claude Code", "En este equipo, con tu sesión de Claude", "local · sin coste de API · el que mejor escribe"],
@@ -38,7 +41,7 @@ const MOTORES_INFO = [
 
 function selectorGuionistaHTML(id) {
   return `<section class="sel-guionista" id="${id}">
-    <div class="sg-cab"><h3>Guionista</h3><span class="suave pequeño">Quién lee el relato y escribe la propuesta y el guion.</span>
+    <div class="sg-cab"><h3>${icono("escribir")}Guionista</h3><span class="suave pequeño">Quién lee el relato y escribe la propuesta y el guion.</span>
       <button type="button" class="mini sec sg-refrescar" title="Volver a consultar qué guionistas hay y sus modelos (Claude, Groq y el Ollama de cada máquina)">${icono("recargar")}Consultar otra vez</button></div>
     <div class="motores">${MOTORES_INFO.map(([v, ic, n, d, meta]) => `<label class="motor"><input type="radio" name="${id}-motor" value="${v}">
       <span class="motor-ic">${icono(ic)}</span><span class="motor-txt"><b>${n}</b><span>${d}</span><small>${meta}</small></span><span class="motor-ok">✓</span></label>`).join("")}</div>
@@ -193,14 +196,14 @@ function vistaNuevo() {
     <p class="nuevo-lema">Cuéntale tu relato al guionista. Te propondrá cómo adaptarlo, tú lo confirmas o lo cambias, y entonces escribe el guion.</p>
     <form id="form-nuevo" class="tarjeta asistente-form">
       <div class="campos-titulo">
-        <label>Título<input name="titulo" placeholder="La cometa roja"><small>Opcional: si lo dejas vacío, lo propone el guionista.</small></label>
-        <label>Identificador (slug)<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="la-cometa-roja">
+        <label>${etqCampo("montaje", "Título")}<input name="titulo" placeholder="La cometa roja"><small>Opcional: si lo dejas vacío, lo propone el guionista.</small></label>
+        <label>${etqCampo("etiqueta", "Identificador (slug)")}<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="la-cometa-roja">
           <small>Nombre de la carpeta: sale solo del título.</small></label>
       </div>
-      <label class="campo-ancho"><span class="fila entre">Relato <span class="fila"><span class="suave pequeño" id="n-palabras"></span>
+      <label class="campo-ancho"><span class="fila entre">${etqCampo("api", "Relato")}<span class="fila"><span class="suave pequeño" id="n-palabras"></span>
         <label class="boton mini sec cargar-relato" title="Cargar un .txt o .md">${icono("carpeta")}Cargar archivo<input type="file" accept=".txt,.md,text/plain,text/markdown" hidden></label></span></span>
         <textarea name="relato" rows="14" required placeholder="Pega aquí el relato…"></textarea></label>
-      <label class="campo-ancho">Indicaciones para el guionista<textarea name="indicaciones" rows="3"
+      <label class="campo-ancho">${etqCampo("chat", "Indicaciones para el guionista")}<textarea name="indicaciones" rows="3"
         placeholder="Opcional. Ej.: que dure unos 2 minutos, tono más alegre, sin diálogos, que el abuelo no aparezca, acabar con un plano general del valle…"></textarea>
         <small>En lenguaje natural. Tendrás otra ocasión en el paso 2, al ver la propuesta.</small></label>
       ${selectorGuionistaHTML("sg-nuevo")}
@@ -312,20 +315,20 @@ function formConfirmarHTML(p, enc, hayGuion) {
   return `<form id="form-confirmar" class="tarjeta asistente-form">
     <h3>Confirma o cambia</h3>
     <div class="campos-confirmar">
-      <label>Título<input name="titulo" value="${esc(enc?.titulo || p.titulo || "")}"></label>
-      <label>Duración (segundos)<input name="duracion" type="number" min="10" max="1800" required value="${esc(dur)}"><small id="c-planos"></small></label>
-      <label>Escenas<input name="escenas" type="number" min="1" max="60" value="${esc(nEsc || "")}" placeholder="libre"><small>Vacío = las que decida el guionista.</small></label>
+      <label>${etqCampo("montaje", "Título")}<input name="titulo" value="${esc(enc?.titulo || p.titulo || "")}"></label>
+      <label>${etqCampo("trabajos", "Duración (segundos)")}<input name="duracion" type="number" min="10" max="1800" required value="${esc(dur)}"><small id="c-planos"></small></label>
+      <label>${etqCampo("proyectos", "Escenas")}<input name="escenas" type="number" min="1" max="60" value="${esc(nEsc || "")}" placeholder="libre"><small>Vacío = las que decida el guionista.</small></label>
     </div>
-    <div class="bloque-op"><span class="etq-op">Estilo visual principal</span>
+    <div class="bloque-op"><span class="etq-op">${icono("estilo")}Estilo visual principal</span>
       <div class="rejilla-op estilos-op">${CFG.estilos.map((e) => `<label class="op"><input type="radio" name="estilo" value="${esc(e.id)}" ${e.id === estilo ? "checked" : ""}>
         <b>${esc(e.nombre)}${e.id === p.estilo ? ' <span class="sello-prop">propuesto</span>' : ""}</b><small>${esc(e.id === p.estilo && p.estilo_motivo ? p.estilo_motivo : e.descripcion || "")}</small></label>`).join("")}</div>
       <small>Después puedes probar la misma historia en otros estilos (comparten guion, música y voz).</small></div>
-    <div class="bloque-op"><span class="etq-op">Voz</span>
+    <div class="bloque-op"><span class="etq-op">${icono("voz")}Voz</span>
       <div class="rejilla-op voz-op">
         <label class="op"><input type="checkbox" name="con_voz" ${conVoz ? "checked" : ""}><b>Con narración</b><small>Una voz narra la historia. Sin ella, el corto se cuenta solo con imagen y música.</small></label>
         <label class="op"><input type="checkbox" name="con_dialogos" ${conDial ? "checked" : ""}><b>Los personajes hablan</b><small>Diálogos además del narrador, cada personaje con su voz.</small></label>
       </div></div>
-    <label class="campo-ancho">Indicaciones para el guionista
+    <label class="campo-ancho">${etqCampo("chat", "Indicaciones para el guionista")}
       ${previas.length ? `<span class="indic-previas">${previas.map((x) => `<span>${esc(x)}</span>`).join("")}</span>` : ""}
       <textarea name="indicacion" rows="3" placeholder="Opcional. Ej.: junta las dos primeras escenas, que el zorro no hable, más planos del mar al final…"></textarea>
       <small>${previas.length ? "Las de arriba ya las tiene; lo que escribas aquí se suma." : "En lenguaje natural."} Sirven tanto para el guion como para pedir otra propuesta.</small></label>
@@ -391,7 +394,7 @@ function pintarAsistenteGuion(c) {
       <h3>Pedir la propuesta</h3>
       <p>El guionista lee el relato${enc?.indicaciones?.length || enc?.notas ? " y tus indicaciones" : ""} y propone la adaptación; después la revisas aquí.</p>
       ${datos.relato ? "" : `<div class="banda error">Este proyecto no tiene relato (<code>relato.md</code>): sin él no se puede escribir el guion.</div>`}
-      <label class="campo-ancho">Indicaciones para el guionista<textarea name="indicacion" rows="3" placeholder="Opcional"></textarea></label>
+      <label class="campo-ancho">${etqCampo("chat", "Indicaciones para el guionista")}<textarea name="indicacion" rows="3" placeholder="Opcional"></textarea></label>
       ${selectorGuionistaHTML("sg-prop")}
       <div class="fila acciones-form"><button ${datos.relato ? "" : "disabled"} class="pral">${icono("escribir")}Pedir la propuesta</button><button type="button" class="sec mini ver-prompt" title="Ver exactamente lo que se le mandará al guionista con lo que llevas escrito (no envía nada)">${icono("buscar")}Ver prompt</button></div></form>`;
   }

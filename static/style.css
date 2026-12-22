@@ -1600,7 +1600,10 @@ small.es-meta { white-space: nowrap; font-size: .82rem; }
 .pasos-guion li.actual i { background: var(--ambar); border-color: var(--ambar); color: #141414; }
 .pasos-guion li.hecho i { background: var(--ok); border-color: var(--ok); color: var(--sobre-ok); }
 .pasos-guion li.trabajando { animation: none; color: var(--curso); } .paso-ahora { margin: 0; }
-.nuevo-lema { margin: 0 0 1.4rem; max-width: 70ch; color: var(--tinta-2); line-height: 1.5; }
+.nuevo-lema { margin: 0 0 1.4rem; max-width: none; color: var(--tinta-2); line-height: 1.5; }
+.etq-campo { display: inline-flex; align-items: center; gap: .5rem; font-size: .92rem; font-weight: 600; color: var(--tinta); }
+.etq-campo .ic, .etq-op .ic, .sg-cab h3 .ic { width: 1.15rem; height: 1.15rem; flex: none; color: var(--curso); }
+.etq-op .ic, .sg-cab h3 .ic { vertical-align: -.22em; margin-right: .5rem; }
 .asistente-form h3, .propuesta h3, .sg-cab h3, .guionista-trabajando h3 { font-family: var(--titulo); font-size: 1.2rem; }
 .motor-ic .ic { width: 1.7rem; height: 1.7rem; stroke-width: 1.4; color: var(--suave); }
 label.motor:has(input:checked), label.op:has(input:checked) { border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar); background: var(--marcada); }

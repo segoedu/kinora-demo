@@ -31,11 +31,14 @@ const DEMO = (() => {
       p.porEstilo[e] = new Set(ETAPAS);
       p.montados[e] = new Set(d.detalle[e].finales.map((f) => f.nombre));
     }
-    // otros tres con las imágenes del mismo corto, cada uno con su estilo y su portada (kf: qué fotograma): uno terminado,
+    // otros con las imágenes del mismo corto, cada uno con su estilo y su portada (kf: qué fotograma): uno terminado,
     // uno solo en la nube y uno a medias con varias escenas
     sembrar("lana-y-viento", "Lana y viento", 14, 1, AUDIO, { croche: ETAPAS }, ["croche"]);
     sembrar("verano-en-la-colina", "Verano en la colina", 40, 3, AUDIO, { anime: ETAPAS }, ["anime"]);
     escenasDeEjemplo();
+    // y uno recién creado, solo con el relato: su cartel es el de «falta el guion» y se le puede pedir la propuesta
+    Object.assign(nuevoProyecto("el-dia-sin-viento", "El día sin viento", RELATO_NUEVO), { creado: ahora() - 5 * 3600, encargo: { titulo: "El día sin viento", fase: "relato", indicaciones: [] },
+      sinopsis: "Una niña sube a la colina del molino con la cometa que voló con su abuelo y espera, sin prisa, a que vuelva el viento." });
     nube.set("verano-en-la-colina", { fecha: "2026-11-12 20:05", equipo: "PORTATIL", estado: "solo_nube", guardado: proyectos.get("verano-en-la-colina") });
     proyectos.delete("verano-en-la-colina");
     nube.set(MODELO, { fecha: "2026-12-20 18:30", equipo: "PORTATIL", estado: "sin_subir" });
@@ -45,6 +48,14 @@ const DEMO = (() => {
     ollama.aurora = { defecto: "qwen3:8b", modelos: [mod("gemma3:12b", "gemma3", "12.2B", 8.1, "si"), mod("qwen3:8b", "qwen3", "8.2B", 5.2, "si")] };
     ollama.boreal = { defecto: null, modelos: [mod("gpt-oss:20b", "gptoss", "20.9B", 13.8, "si")] };
   });
+  const RELATO_NUEVO = `# El día sin viento
+
+Aquella mañana el molino de la colina estaba parado. Lía subió igualmente, con la cometa roja bajo el brazo, porque era otoño y en otoño siempre subía con su abuelo.
+
+Se sentó en la hierba y esperó. No se movía ni una hoja. «El viento no se llama —decía él—. Se le hace sitio.» Así que Lía dejó la cometa a su lado, cerró los ojos y se quedó quieta.
+
+Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió los ojos, la cometa ya tiraba del hilo, y ella echó a correr riendo, como si alguien corriera a su lado.
+`;
   const estiloPrincipal = () => D.lista.variantes.find((v) => v.principal).id;
 
   // --------------------------------------------------------------- proyectos
@@ -336,7 +347,7 @@ const DEMO = (() => {
       paso(0.5, `Guionista: ${arg(argv, "--motor")} (${arg(argv, "--modelo")}) · paso ${esGuion ? "guion" : "propuesta"}`);
       paso(1.5, esGuion ? "Escribiendo escenas y planos…" : "Leyendo el relato…");
       paso(4, esGuion ? "✓ shots.json válido: 1 escena, 4 planos (demo: el guion de La cometa roja)" : "✓ propuesta guardada (demo: respuesta preparada)", () => {
-        if (!esGuion) { p.propuesta = propuesta(argv); return; }
+        if (!esGuion) { p.propuesta = propuesta(argv); if (p.sinopsis) Object.assign(p.propuesta, { titulo: p.titulo, sinopsis: p.sinopsis }); return; }
         const e = p.encargo?.estilo || estiloPrincipal();
         if (!p.guion) p.estilos = [];
         p.guion = true;
