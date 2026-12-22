@@ -473,7 +473,7 @@ pre.log.diag { max-height: 24rem; }
 
 /* vídeos montados (Resumen › Vídeos) */
 .vid-rejilla { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); margin-bottom: 1.4rem; }
-.vid-ficha { background: var(--negro); border-radius: 9px; overflow: hidden; border: 1px solid #000; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
+.vid-ficha { color: var(--tinta); background: var(--negro); border-radius: 9px; overflow: hidden; border: 1px solid #000; box-shadow: 0 4px 16px rgba(0,0,0,.12); }
 .vid-ficha video { width: 100%; display: block; aspect-ratio: 16/9; background: #000; }
 .vf-pie { background: var(--tarjeta); padding: .55rem .75rem .6rem; display: flex; flex-direction: column; gap: .25rem; }
 .vf-tit { display: flex; align-items: center; gap: .45rem; }
