@@ -90,13 +90,13 @@ const GRUPO_REF = { personajes: ["Personajes", "Todos", "ref/"], localizaciones:
 const grupoRef = () => (vista.pestaña === "referencias" && GRUPO_REF[vista.sub] ? vista.sub : "");
 
 /* icono de cada subpestaña */
-const ICONO_SUB = { estado: "resumen", storyboard: "storyboard", videos: "video", general: "guion", personajes: "referencias", localizaciones: "lugar", escenas: "proyectos", json: "escribir",
+const ICONO_SUB = { estado: "resumen", relato: "relato", storyboard: "storyboard", videos: "video", general: "guion", personajes: "referencias", localizaciones: "lugar", escenas: "proyectos", json: "escribir",
   musica: "audio", voz_diseno: "onda", voz: "voz", animatic: "animatic", final: "montaje", hojas: "hojas", generar: "generar", modelos: "gpu" };
 
 /* subpestañas de cada pestaña: [id, nombre, cuenta]; con una sola parte, ninguna */
 function subpestañas(pestaña) {
   const g = datos.guion;
-  if (pestaña === "resumen") return [["estado", "General"], ["storyboard", "Storyboard"], ["videos", "Vídeos", datos.videos?.length || 0]];
+  if (pestaña === "resumen") return [["estado", "General"], ["storyboard", "Storyboard"], ["videos", "Vídeos", datos.videos?.length || 0], ...(datos.relato?.trim() ? [["relato", "Relato"]] : [])];
   if (pestaña === "guion") return g
     ? [["general", "General"], ["personajes", "Personajes", g.personajes.length], ["localizaciones", "Localizaciones", g.localizaciones.length],
       ["escenas", "Escenas y planos", planosDe().length], ["json", "Editar a mano"]]
@@ -214,6 +214,7 @@ function pintarProyecto() {
     </div>`;
   pintarBanda();
   const c = $("#contenido");
+  if (vista.pestaña === "resumen" && vista.sub === "relato") return pintarRelato(c);  // se puede leer aunque no haya guion
   if (!g && vista.pestaña !== "guion") {
     c.innerHTML = `<div class="vacio-grande"><div class="vg-ic">${icono("guion")}</div><p>${esc(datos.error || "Falta el guion")}.</p>
       <p class="pequeño">Todo lo demás sale de él: hasta que exista no se puede generar nada.</p>
@@ -255,6 +256,38 @@ function avisosHTML() {
 }
 
 // ------------------------------------------------------------------ resumen
+/* relato.md como página de lectura. Las líneas cortadas a mano se unen en un párrafo; los versos y los diálogos conservan sus saltos */
+function relatoLectura(texto) {
+  const enLinea = (t) => esc(t).replace(/\*\*(\S(?:.*?\S)?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^\w*])[*_](\S(?:.*?\S)?)[*_](?![\w*])/g, "$1<em>$2</em>");
+  let titulo = "";
+  const partes = [];
+  for (const bloque of texto.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
+    let lineas = bloque.split("\n").map((l) => l.trim()).filter(Boolean);
+    while (lineas.length && /^#{1,6}\s/.test(lineas[0])) {
+      const t = lineas.shift().replace(/^#+\s+/, "");
+      if (!titulo && !partes.length) titulo = t; else partes.push(`<h4>${enLinea(t)}</h4>`);
+    }
+    if (!lineas.length) continue;
+    if (lineas.length === 1 && /^([*_-]\s*){3,}$/.test(lineas[0])) { partes.push("<hr>"); continue; }
+    const verso = lineas.length > 1 && lineas.every((l) => l.length <= 55 && !/^[—–-]/.test(l));
+    if (verso) { partes.push(`<p class="verso">${lineas.map(enLinea).join("<br>")}</p>`); continue; }
+    const parrafos = [];
+    for (const [i, l] of lineas.entries()) {
+      const sigue = i && !/^[—–-]/.test(l) && (/^\p{Ll}/u.test(l) || (lineas[i - 1].length > 55 && lineas[i - 1].length <= 100));
+      if (sigue) parrafos[parrafos.length - 1] += ` ${l}`; else parrafos.push(l);
+    }
+    partes.push(...parrafos.map((p) => `<p>${enLinea(p)}</p>`));
+  }
+  return { titulo, html: partes.join("") };
+}
+
+function pintarRelato(c) {
+  const { titulo, html } = relatoLectura(datos.relato);
+  const min = Math.max(1, Math.round(datos.relato.trim().split(/\s+/).length / 220));
+  c.innerHTML = `<article class="lectura"><header><h3>${esc(titulo || datos.guion?.titulo || datos.encargo?.titulo || datos.slug)}</h3>
+    <p>${min} min de lectura</p></header>${html}</article>`;
+}
+
 function pintarResumen(c) {
   if (vista.sub === "storyboard") return pintarStoryboard(c);
   if (vista.sub === "videos") return pintarVideos(c);

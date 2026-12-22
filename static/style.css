@@ -1742,3 +1742,14 @@ label.ca-orden { gap: .3rem; font-size: .8rem; } .ca-orden .ic { width: 1rem; he
 .grupo-ref > .item:first-child { border-top: none; }
 .solo-carteles button.se-bajar { white-space: nowrap; }
 @container pagina (max-width: 620px) { .solo-carteles button.se-bajar { left: .5rem; padding-left: .45rem; font-size: .68rem; } .se-bajar i { margin-left: .4rem; padding: 0 .35rem; } .se-bajar > .ic { margin-right: .25rem; } }
+
+/* Resumen › Relato: página de lectura */
+.lectura { max-width: 38rem; margin: 2.6rem auto 3.5rem; font-family: var(--lectura); font-size: 1.18rem; line-height: 1.6; color: var(--tinta); overflow-wrap: break-word; }
+.lectura header { text-align: center; margin-bottom: 2.6rem; }
+.lectura header::after { content: ""; display: block; width: 3.5rem; height: 3px; margin: 1.3rem auto 0; background: var(--ambar); }
+.lectura h3 { margin: 0; font-family: var(--titulo); font-size: 2.1rem; font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.lectura header p { margin: .6rem 0 0; font-family: var(--sans); font-size: .85rem; color: var(--suave); }
+.lectura > p { margin: 0 0 1.25em; text-wrap: pretty; }
+.lectura h4 { margin: 2.2em 0 .8em; font-family: var(--titulo); font-size: 1.35rem; font-weight: 600; }
+.lectura hr { width: 3.5rem; margin: 2.2em auto; border: 0; border-top: 1px solid var(--raya-2); }
+@media (max-width: 620px) { .lectura { margin-top: 1.6rem; font-size: 1.08rem; line-height: 1.55; } .lectura h3 { font-size: 1.65rem; } }

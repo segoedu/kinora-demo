@@ -3,7 +3,7 @@
 
 /* [id, nombre, descripción]: el icono es el SVG #i-<id> de index.html */
 const PESTAÑAS = [
-  ["resumen", "Resumen", "Estado del proyecto, storyboard plano a plano y los vídeos ya montados."],
+  ["resumen", "Resumen", "Estado del proyecto, storyboard plano a plano, los vídeos ya montados y el relato para leerlo."],
   ["guion", "Guion", "El relato convertido en guion de planos: personajes, localizaciones, escenas y planos (shots.json)."],
   ["referencias", "Referencias", "Imágenes que fijan el aspecto de cada personaje y localización durante todo el corto."],
   ["fotogramas", "Fotogramas", "Una imagen fija por plano, compuesta con las referencias: el punto de partida de cada clip."],
