@@ -47,17 +47,30 @@ const PASOS = [
     desc: "Une clips, voz, música y subtítulos: animatic de prueba y montaje final." },
 ];
 
+/* etapa vacía: título del botón que lo genera todo (si solo hay una cosa que generar, el segundo) y qué va a pasar */
+const ARRANQUE = {
+  referencias: ["Genera todas las referencias de una vez", "Genera la referencia", "Se dibuja cada personaje y cada lugar. Después eliges la versión que más te guste."],
+  vistas: ["Genera todas las vistas de una vez", "Genera las vistas", "Se dibuja a cada personaje de tres cuartos y de perfil, a partir de su referencia elegida."],
+  keyframes: ["Genera todos los fotogramas de una vez", "Genera el fotograma", "Se compone una imagen para cada plano con las referencias elegidas. Después eliges la mejor de cada uno."],
+  keyframes_fin: ["Genera todos los fotogramas finales de una vez", "Genera el fotograma final", "Se crea la imagen con la que acaba cada plano de inicio y fin."],
+  musica: ["", "Genera la música", "Se compone una pieza instrumental para todo el corto, con la descripción del guion."],
+  voz_diseno: ["Genera todas las voces de una vez", "Genera la voz", "Se crea a partir de la descripción del guion. Pide varias versiones si quieres comparar."],
+  voz: ["Genera toda la narración de una vez", "Genera la narración", "Se lee la frase de cada plano con la voz que has elegido."],
+  video: ["Genera todos los vídeos de una vez", "Genera el vídeo", "Se anima cada fotograma elegido. Después eliges el mejor clip de cada plano."],
+  acabado: ["Mejora todos los clips de una vez", "Mejora el clip", "Paso opcional: los clips elegidos ganan fluidez y resolución."],
+};
+
 const INTRO = {
   referencias: `Las <b>referencias</b> fijan cómo es cada personaje (de frente, cuerpo entero, fondo neutro) y cada
     localización (vacía, sin personajes). Las <b>vistas</b> son el mismo personaje girado, generadas a partir de su
-    referencia de frente elegida. Al componer cada fotograma se usan la referencia de frente, las vistas de <b>tres cuartos</b>
+    referencia de frente elegida, y salen debajo de ella. Al componer cada fotograma se usan la referencia de frente, las vistas de <b>tres cuartos</b>
     y de <b>perfil</b> y la localización elegidas: más ángulos del personaje = más coherencia al girarse. Si no eliges ninguna,
-    se usa automáticamente la primera hecha (aparece como «⭐ t1 (auto)»).`,
+    se usa automáticamente la primera hecha (pone «Elegida automáticamente»).`,
   fotogramas: `Un <b>fotograma clave</b> por <b>plano</b> (no por escena): la imagen fija con la que arranca su clip de vídeo,
     compuesta con las referencias elegidas del personaje y de la localización. Una escena agrupa varios planos seguidos en el
     mismo lugar; aquí cada escena tiene su cabecera y cada plano es un fotograma de la tira.
-    Los planos marcados con <b>🏁 inicio y fin</b> (en el guion: <code>modo_video: "flf2v"</code> y <code>prompt_fotograma_fin</code>)
-    llevan además un <b>fotograma final</b>: se genera editando el inicial ya elegido (mismo estilo, luz y ropa) y el vídeo
+    Los planos con <b>inicio y fin</b> (en el guion: <code>modo_video: "flf2v"</code> y <code>prompt_fotograma_fin</code>)
+    llevan además un <b>fotograma final</b>, que sale al lado del inicial como «Acaba así»: se genera editando el inicial ya elegido (mismo estilo, luz y ropa) y el vídeo
     viaja de uno a otro. Úsalo en planos con un cambio claro (alguien cruza la habitación, la cometa sube); en los tranquilos
     basta con el inicial. Si cambias de fotograma inicial elegido, vuelve a generar su final.`,
   audio: `Tres pasos independientes del vídeo. <b>Música</b>: una sola pieza instrumental para todo el corto, compuesta con la
@@ -67,11 +80,9 @@ const INTRO = {
     esa voz, para que el tono sea el mismo en todo el corto. Whisper comprueba cada frase y la repite si se ha saltado palabras.`,
   video: `Cada fotograma clave elegido se anima en un clip de la duración del plano, con el movimiento que describe el
     guion. Los planos marcados como estáticos no se animan: el montaje usa la imagen con un zoom lento.`,
-  acabado: `Pule los clips de vídeo elegidos. Son dos mejoras distintas e independientes: <b>↔ interpolar</b> = más
-    fotogramas por segundo (Wan genera 16 fps y RIFE inventa los intermedios hasta 24 fps: movimiento más fluido, misma
-    nitidez); <b>🔍 escalar</b> = más píxeles (de 832×480 a 1920×1080: más nitidez, mismo movimiento). Al lanzar, cada clip
-    pasa por las dos seguidas (primero se interpola y luego se escala el resultado) según el formato: estándar solo interpola
-    y final hace las dos. Es opcional: el corto ya se puede montar en borrador sin esto.`,
+  acabado: `Mejora los clips de vídeo elegidos de dos maneras. <b>Interpolar</b> añade fotogramas intermedios (de 16 a 24 por segundo):
+    el movimiento es más fluido. <b>Escalar</b> añade píxeles (hasta 1920 × 1080): la imagen es más nítida. En calidad estándar solo se
+    interpola; en final se hacen las dos cosas, una detrás de otra. Es opcional: el corto ya se puede montar en borrador sin esto.`,
   corto: `<b>Un solo botón para todo el corto</b>, a partir del guion ya hecho: referencias → vistas → fotogramas → música → voz →
     vídeo → montaje, una etapa detrás de otra. <b>Solo genera lo que falta</b>: lo ya hecho se aprovecha y, donde no has elegido
     versión, se usa la primera hecha (lo que hayas elegido a mano se respeta). Por defecto llega hasta el <b>borrador</b> (imágenes

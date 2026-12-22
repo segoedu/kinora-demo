@@ -2,12 +2,12 @@
 "use strict";
 
 const ESTADO_NUBE = {
-  al_dia: ["ok", "✓ En los dos sitios", "Aquí y en la nube hay lo mismo"],
-  sin_subir: ["n-subir", "⬆ Cambios sin subir", "Has cambiado algo aquí desde la última vez"],
-  nube_nueva: ["n-bajar", "⬇ La nube es más nueva", "Se subió desde otro equipo: bájalo antes de seguir"],
-  conflicto: ["error", "⚠ Cambios en los dos sitios", "Hay cambios aquí y otra versión en la nube: elige cuál se queda"],
-  solo_aqui: ["n-subir", "💻 Solo en este equipo", "Aún no tiene copia en la nube: súbelo"],
-  solo_nube: ["n-bajar", "☁️ Solo en la nube", "Bájalo para trabajar con él en este equipo"],
+  al_dia: ["ok", "hecho", "En los dos sitios", "Aquí y en la nube hay lo mismo"],
+  sin_subir: ["n-subir", "subir", "Cambios sin subir", "Has cambiado algo aquí desde la última vez"],
+  nube_nueva: ["n-bajar", "bajar", "La nube es más nueva", "Se subió desde otro equipo: bájalo antes de seguir"],
+  conflicto: ["error", "aviso", "Cambios en los dos sitios", "Hay cambios aquí y otra versión en la nube: elige cuál se queda"],
+  solo_aqui: ["n-subir", "equipo", "Solo en este equipo", "Aún no tiene copia en la nube: súbelo"],
+  solo_nube: ["n-bajar", "nube", "Solo en la nube", "Bájalo para trabajar con él en este equipo"],
 };
 const gigas = (b) => (b == null ? "—" : bytesTxt(b));
 const fotoNube = (slug, titulo) => `<img loading="lazy" src="${DEMO.portada(slug)}" alt="${esc(titulo || slug)}" onerror="this.remove()">`;
@@ -21,33 +21,28 @@ async function pintarFuera() {
   if (gen !== generacion || vista.tipo !== "inicio" || !caja || !fuera.length) return;
   caja.querySelector(".vacio")?.remove();
   caja.querySelectorAll(".en-nube").forEach((x) => x.remove());
-  caja.insertAdjacentHTML("beforeend", fuera.map((p) => `<div class="ficha en-nube">
-      <div class="portada">${p.portada ? fotoNube(p.slug, p.titulo) : "<span>☁️ en la nube</span>"}<span class="sello">☁️ solo en la nube</span></div>
-      <div class="ficha-cuerpo"><h3>${esc(p.titulo || p.slug)}</h3><div class="suave pequeño">${esc(p.slug)}</div>
-        <div class="fila chips">${p.ficha.estilo ? chip("🎨 " + nombreEstilo(p.ficha.estilo)) : ""}${p.ficha.planos ? chip(`🎬 ${p.ficha.escenas} esc. · ${p.ficha.planos} planos`) : ""}
-          ${p.ficha.duracion_objetivo_s ? chip(`⏱ ${p.ficha.duracion_objetivo_s} s`) : ""}</div>
-        <div class="fila entre">${p.trabajando ? chip("⏳ descargando", "trabajando") : `<button class="n-bajar" data-nube="bajar|${esc(p.slug)}|">⬇ Descargar para abrirlo · ${gigas(p.bytes)}</button>`}
-          <span class="suave pequeño" title="Última subida">${esc(p.fecha)}</span></div></div></div>`).join(""));
+  caja.insertAdjacentHTML("beforeend", fuera.map((p) => `<div class="ficha en-nube" ${datosOrden(p.titulo || p.slug, Date.parse((p.fecha || "").replace(" ", "T")) / 1000, -1, p.ficha.duracion_objetivo_s)}>
+      <div class="portada">${p.portada ? fotoNube(p.slug, p.titulo) : ""}<span class="sello">${icono("nube")}Solo en la nube</span>${p.trabajando ? "" : `<button class="n-bajar po-bajar" data-nube="bajar|${esc(p.slug)}|" title="Descargar para abrirlo · ${gigas(p.bytes)}" aria-label="Descargar «${esc(p.titulo || p.slug)}» para abrirlo">${icono("bajar")}</button>`}<div class="po-rot"><small>Kinora presenta</small><h3>${esc(p.titulo || p.slug)}</h3><p class="po-cred"><span>${p.ficha.planos ? `${p.ficha.escenas} escena${p.ficha.escenas === 1 ? "" : "s"} · ${p.ficha.planos} planos` : ""}</span><span>${p.ficha.estilo ? esc(nombreEstilo(p.ficha.estilo)) : ""}</span></p></div></div>
+      <div class="ficha-cuerpo">
+        <p class="fi-meta" title="${esc(p.slug)}"><span title="Última subida">Subido el ${esc(p.fecha)}</span>${p.ficha.duracion_objetivo_s ? `<span title="Duración">${icono("trabajos")}${p.ficha.duracion_objetivo_s} s</span>` : ""}</p>
+        <div class="fila entre">${p.trabajando ? chip("Descargando", "trabajando") : `<button class="n-bajar" data-nube="bajar|${esc(p.slug)}|">${icono("bajar")}Descargar para abrirlo · ${gigas(p.bytes)}</button>`}</div></div></div>`).join(""));
+  ordenarCartelera();
 }
 
 function cuentaHTML(n) {
   const pct = n.total ? Math.min(100, Math.round((100 * n.usado) / n.total)) : 0, nivel = pct >= 90 ? "rojo" : pct >= 75 ? "ambar" : "verde";
-  return `<div class="nube-cuenta">
-    ${n.total ? `<span class="disco-ficha ${nivel}" title="${gigas(n.usado)} usados de ${gigas(n.total)}"><span class="df-ic">☁️ Espacio</span>
-      <span class="df-dato"><b>${gigas(Math.max(0, n.total - n.usado))}</b> libres · ${gigas(n.usado)} usados de ${gigas(n.total)}
-        <span class="df-barra"><i style="width:${pct}%"></i></span><span class="df-pct">${pct} %</span></span></span>` : ""}
-    ${n.cuenta ? `<span class="disco-ficha"><span class="df-ic">👤 Cuenta</span><span class="df-dato"><b>${esc(n.cuenta.email)}</b></span></span>` : ""}
-    <button class="sec mini" data-nube-abrir="${esc(n.cuenta?.email || "")}" title="Abre Dropbox en otra pestaña y copia el correo, por si te pide iniciar sesión">Abrir Dropbox ↗</button></div>`;
+  return `<div class="nube-uso">
+    ${n.total ? `<div class="nu-esp"><p><span><b>${gigas(Math.max(0, n.total - n.usado))}</b> libres</span><span>${gigas(n.usado)} de ${gigas(n.total)}</span></p><span class="nu-barra ${nivel}"><i style="width:${pct}%"></i></span></div>` : ""}
+    ${n.cuenta ? `<span class="nu-cuenta">${icono("referencias")}${esc(n.cuenta.email)}</span>` : ""}
+    <button class="sec" data-nube-abrir="${esc(n.cuenta?.email || "")}" title="Abre Dropbox en otra pestaña y copia el correo, por si te pide iniciar sesión">Abrir Dropbox ↗</button></div>`;
 }
 
 async function vistaNube() {
   vista = { tipo: "nube" };
   const gen = generacion, n = await api("GET", "/api/nube");
   if (gen !== generacion) return;
-  const cab = `<div class="fila entre titulo-vista"><h1>Nube</h1>${n.conectada ? '<button class="sec" data-nube-desconectar>Desconectar</button>' : ""}</div>
-    <p class="suave">Guarda proyectos enteros en Dropbox para tener copia y seguir con ellos en otro equipo. Se suben guion, imágenes, vídeos, audio y
-      elecciones; no los registros. Trabaja en un solo equipo a la vez: sube al terminar y baja al empezar en el otro.
-      Un proyecto terminado se puede dejar <b>solo en la nube</b>: seguirá en Proyectos, listo para descargarlo.</p>`;
+  const cab = `<div class="fila entre titulo-vista"><div><a class="volver" href="#/">← Proyectos</a><h1>Nube</h1></div>${n.conectada ? '<button class="sec" data-nube-desconectar>Desconectar</button>' : ""}</div>
+    <p class="nuevo-lema">Guarda proyectos enteros en Dropbox para tener copia y seguir en otro equipo. Trabaja en uno solo a la vez: sube al terminar y baja al empezar en el otro.</p>`;
   if (!n.conectada) {
     $("#app").innerHTML = `${cab}<div class="tarjeta"><h3>Conectar Dropbox</h3>
       <p class="suave">Dropbox te dará un código: cópialo y pégalo aquí. Kinora solo podrá ver su propia carpeta.</p>
@@ -58,12 +53,12 @@ async function vistaNube() {
   }
   if (n.error) { $("#app").innerHTML = `${cab}<div class="banda error">${esc(n.error)}</div>`; return; }
   const filas = n.proyectos.map((p) => {
-    const [cls, txt, ayuda] = ESTADO_NUBE[p.estado], id = esc(p.slug), curso = n.en_curso.includes(p.slug);
-    const b = (accion, texto, forzar, sec) => `<button class="mini ${sec ? "sec" : "n-" + accion}" data-nube="${accion}|${id}|${forzar ? 1 : ""}">${texto}</button>`;
-    const botones = curso ? chip("⏳ trabajando", "trabajando")
-      : { al_dia: b("liberar", "☁️ Dejar solo en la nube", false, true), sin_subir: b("subir", "⬆ Subir cambios"), nube_nueva: b("bajar", "⬇ Bajar lo nuevo"), solo_aqui: b("subir", "⬆ Subir a la nube"), solo_nube: b("bajar", "⬇ Bajar a este equipo"),
-        conflicto: b("subir", "⬆ Quedarme con lo de aquí", true, true) + b("bajar", "⬇ Quedarme con lo de la nube", true, true) }[p.estado];
-    return `<tr><td><div class="nube-proy"><span class="nube-foto">${fotoNube(p.slug, p.titulo)}</span><div><b>${esc(p.titulo || p.slug)}</b><div class="suave pequeño">${id}</div></div></div></td><td>${chip(txt, cls, ayuda)}</td>
+    const [cls, ic, txt, ayuda] = ESTADO_NUBE[p.estado], id = esc(p.slug), curso = n.en_curso.includes(p.slug);
+    const b = (accion, texto, forzar, sec) => `<button class="mini ${sec ? "sec" : "n-" + accion}" data-nube="${accion}|${id}|${forzar ? 1 : ""}">${icono({ subir: "subir", bajar: "bajar", liberar: "nube" }[accion])}${texto}</button>`;
+    const botones = curso ? chip("Trabajando", "trabajando")
+      : { al_dia: b("liberar", "Dejar solo en la nube", false, true), sin_subir: b("subir", "Subir cambios"), nube_nueva: b("bajar", "Bajar lo nuevo"), solo_aqui: b("subir", "Subir a la nube"), solo_nube: b("bajar", "Bajar a este equipo"),
+        conflicto: b("subir", "Quedarme con lo de aquí", true, true) + b("bajar", "Quedarme con lo de la nube", true, true) }[p.estado];
+    return `<tr><td><div class="nube-proy"><span class="nube-foto">${icono("proyectos")}${fotoNube(p.slug, p.titulo)}</span><div><b>${esc(p.titulo || p.slug)}</b><div class="suave pequeño">${id}</div></div></div></td><td><span class="nu-est ${cls}" title="${esc(ayuda)}">${icono(ic)}${txt}</span></td>
       <td>${gigas(p.bytes_aqui)}</td><td>${gigas(p.bytes_nube)}${p.fecha ? `<div class="suave pequeño">${esc(p.fecha)} · ${esc(p.equipo)}</div>` : ""}</td>
       <td><div class="fila">${botones}</div></td></tr>`;
   }).join("");

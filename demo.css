@@ -1,2 +1,2 @@
 .demo-banda { background: #1d1d1f; color: #f2f2ef; text-align: center; padding: .55rem 1rem; font-size: .9rem; }
-.demo-banda b { display: inline-block; background: #f0bd4f; color: #1d1d1f; border-radius: 4px; padding: .05rem .5rem; margin-right: .5rem; }
+.demo-banda b { display: inline-block; background: var(--ambar); color: #1d1d1f; border-radius: 4px; padding: .05rem .5rem; margin-right: .5rem; }

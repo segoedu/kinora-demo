@@ -32,10 +32,10 @@ async function vistaProyecto(slug, seg) {
   vista = { tipo: "proyecto", slug, pestaña, sub: sub || prefs.sub[pestaña] || null };
   if (!mismo || !datos) datos = await cargarDetalle(slug);
   pintarProyecto();
-  // al cambiar de pestaña, arriba; al cambiar de subpestaña, donde empieza el contenido (la barra sigue a la vista)
-  const nav = $(".nav-proy");
-  if (otraPestaña || !nav) window.scrollTo(0, 0);
-  else if (window.scrollY > nav.offsetTop) window.scrollTo(0, nav.offsetTop);
+  // al cambiar de pestaña, arriba; al cambiar de subpestaña, donde empieza el contenido (el índice sigue a la vista)
+  const col = $(".proy-cont"), tope = col ? col.getBoundingClientRect().top + window.scrollY - 72 : 0;
+  if (otraPestaña || !col) window.scrollTo(0, 0);
+  else if (window.scrollY > tope) window.scrollTo(0, tope);
 }
 
 async function recargarProyecto() {
@@ -60,16 +60,16 @@ function variantesHTML() {
     const trab = datos.trabajo && datos.trabajo.estilo === v.id;
     return `<button class="variante ${v.id === activa ? "activa" : ""} ${trab ? "trabajando" : ""}" data-estilo="${esc(v.id)}"
         title="${esc(`${v.nombre}${v.principal ? " (principal: el estilo del guion)" : ""} · ${pct} % · ${v.videos} vídeo(s) montado(s)${trab ? " · ⏳ trabajando ahora" : ""}`)}">
-      ${v.portada ? `<img src="${urlMini(datos.slug, v.portada, 120)}" alt="">` : '<span class="var-vacia">🎨</span>'}
-      <span class="var-txt"><b>${esc(v.nombre)}${v.principal ? " <span class='suave'>★</span>" : ""}</b>
-        <span class="var-barra"><span style="width:${pct}%"></span></span><span class="var-pct">${pct} %</span></span></button>`;
+      ${v.portada ? `<img src="${urlMini(datos.slug, v.portada, 120)}" alt="">` : '<span class="var-vacia"></span>'}
+      <span class="var-txt"><b>${esc(v.nombre)}</b><span class="var-pct">${pct} %${v.principal ? " · principal" : ""}</span></span></button>`;
   }).join("");
   const libres = CFG.estilos.filter((e) => !tiene.has(e.id));
-  const nueva = libres.length ? `<details class="var-nueva"><summary>➕ Probar otro estilo</summary><div class="var-menu">
+  const nueva = libres.length ? `<details class="var-nueva"><summary title="Probar otro estilo">＋ Otro estilo</summary><div class="var-menu">
       <p class="suave pequeño">Misma historia, guion, música y voz; se generan de nuevo las imágenes y el vídeo en el estilo elegido.</p>
       ${libres.map((e) => `<button class="var-op" data-nueva-variante="${esc(e.id)}"><b>${esc(e.nombre)}</b><span class="suave pequeño">${esc(e.descripcion || "")}</span></button>`).join("")}
     </div></details>` : "";
-  return `<div class="variantes"><span class="var-et">🎨 Estilo</span>${pastillas}${nueva}</div>`;
+  return `<div class="estilos-caja"><p class="es-tit" id="es-tit"><b>Estilo visual</b> <span>La misma historia, con otro aspecto</span></p>
+    <div class="variantes" role="group" aria-labelledby="es-tit">${pastillas}${nueva}</div></div>`;
 }
 
 const planosDe = () => (datos.guion ? datos.guion.escenas.flatMap((e) => e.planos.map((p) => ({ ...p, escena: e }))) : []);
@@ -82,15 +82,23 @@ function elegidaDe(clave) {
   return t && t.archivo?.existe ? t : null;
 }
 
+/* pestañas que enseñan juntas dos etapas: la segunda va dentro de lo que genera la primera */
+const JUNTAS = { referencias: "vistas", fotogramas: "keyframes_fin" };
+
+/* icono de cada subpestaña */
+const ICONO_SUB = { estado: "resumen", storyboard: "storyboard", videos: "video", general: "guion", personajes: "referencias", localizaciones: "lugar", escenas: "proyectos", json: "escribir",
+  musica: "audio", voz_diseno: "onda", voz: "voz", animatic: "animatic", final: "montaje", hojas: "hojas", generar: "generar", modelos: "gpu" };
+
 /* subpestañas de cada pestaña: [id, nombre, cuenta]; con una sola parte, ninguna */
 function subpestañas(pestaña) {
   const g = datos.guion;
-  if (pestaña === "resumen") return [["estado", "Estado"], ["storyboard", "Storyboard"], ["videos", "Vídeos", datos.videos?.length || 0]];
+  if (pestaña === "resumen") return [["estado", "General"], ["storyboard", "Storyboard"], ["videos", "Vídeos", datos.videos?.length || 0]];
   if (pestaña === "guion") return g
     ? [["general", "General"], ["personajes", "Personajes", g.personajes.length], ["localizaciones", "Localizaciones", g.localizaciones.length],
-      ["escenas", "Escenas y planos", planosDe().length], ["json", "shots.json"]]
-    : [["general", "General"], ["json", "shots.json"]];
+      ["escenas", "Escenas y planos", planosDe().length], ["json", "Editar a mano"]]
+    : [["general", "General"], ["json", "Editar a mano"]];
   if (pestaña === "montaje") return [["animatic", "Animatic"], ["final", "Montaje final"], ["hojas", "Hojas de contacto", datos.revision.filter((f) => f.tipo === "imagen").length]];
+  if (JUNTAS[pestaña]) return [];
   if (pestaña === "corto") return [["generar", "Generar"], ["modelos", "Modelos"]];
   const pasos = PASOS.filter((p) => p.pestaña === pestaña && p.campos);
   if (pasos.length < 2) return [];
@@ -100,43 +108,111 @@ function subpestañas(pestaña) {
   });
 }
 
+/* cuánto lleva hecho cada pestaña, sumando sus pasos (los opcionales solo cuentan si la pestaña no tiene otros) */
+function estadoPestañas() {
+  const r = {}, prog = datos.progreso;
+  for (const p of prog?.pasos || []) {
+    const id = PASO[p.etapa]?.pestaña;
+    if (!id || !p.aplica || (p.opcional && r[id])) continue;
+    const x = (r[id] ||= { listos: 0, total: 0, opcional: p.opcional, siguiente: false });
+    x.listos += p.listos;
+    x.total += p.total;
+    if (p.etapa === prog.siguiente) x.siguiente = true;
+  }
+  return r;
+}
+
+/* lo que se cuenta en cada paso */
+const UNIDAD = { guion: ["plano", "planos"], referencias: ["imagen", "imágenes"], fotogramas: ["fotograma", "fotogramas"], audio: ["audio", "audios"], video: ["clip", "clips"], acabado: ["clip", "clips"], montaje: ["vídeo", "vídeos"] };
+
+/* los pasos del corto, en orden: [id, nombre, descripción, número, estado, cuenta]; estado: hecho, curso, siguiente, opcional, parcial o "" */
+function pasosCorto(enCurso) {
+  const est = estadoPestañas();
+  return PESTAÑAS.filter(([id]) => !["resumen", "corto"].includes(id)).map(([id, nombre, desc], i) => {
+    const e = est[id], hecho = e?.total && e.listos >= e.total, falta = !datos.guion && id === "guion";
+    const estado = enCurso.has(id) ? "curso" : hecho ? "hecho" : e?.siguiente || falta ? "siguiente" : e?.opcional ? "opcional" : e?.listos ? "parcial" : "";
+    const cuenta = e?.total ? `${e.listos} de ${e.total}` : "", uds = UNIDAD[id];
+    const cuantos = id === "guion" ? planosDe().length : id === "montaje" ? datos.finales.filter((f) => f.tipo === "video").length : e?.total || 0, son = cuantos ? ` · ${cuantos} ${uds[cuantos === 1 ? 0 : 1]}` : "";
+    const texto = { curso: "En curso", hecho: `<span role="img" aria-label="Hecho" title="Hecho">${icono("hecho")}</span>${son.replace(" · ", "")}`, siguiente: `Siguiente${cuenta && e.total > 1 ? ` · ${cuenta}` : ""}`, opcional: `Opcional${son}`, parcial: `${cuenta} ${uds[1]}`, "": `Pendiente${son}` }[estado];
+    return { id, nombre, desc, n: i + 1, estado, texto };
+  });
+}
+
+/* qué hay en cada parte de un paso: «Música: 1 de 1 elegida» (una línea por parte) */
+function detallePaso(id) {
+  if (!datos.guion) return "";
+  return PASOS.filter((p) => p.pestaña === id && p.campos && datos.esperados?.[p.etapa])
+    .map((p) => `${p.nombre}: ${recuento(datos.resumen?.[p.etapa], datos.esperados[p.etapa]).replace(/<[^>]+>/g, "")}`).join("\n");
+}
+
+/* índice del proyecto: resumen, la línea de pasos (uno detrás de otro) y el atajo que los hace todos */
+function indiceHTML(enCurso) {
+  const slug = encodeURIComponent(datos.slug);
+  const actual = (id) => (id === vista.pestaña ? 'aria-current="page"' : "");
+  const suelto = (id) => {
+    const [, n, d] = PESTAÑAS.find(([x]) => x === id);
+    return `<a class="in-suelto ${id === vista.pestaña ? "activa" : ""} ${enCurso.has(id) ? "trabajando" : ""}" ${actual(id)} href="#/p/${slug}/${id}" title="${esc(d)}">${icono(id)}${n}</a>`;
+  };
+  const pasos = pasosCorto(enCurso).map((p) => `<li class="${p.estado}"><a class="${p.id === vista.pestaña ? "activa" : ""}" ${actual(p.id)} href="#/p/${slug}/${p.id}" title="${esc(detallePaso(p.id) || p.desc)}">
+      <span class="li-num">${p.n}</span><span class="li-txt"><b>${p.nombre}</b><small>${p.texto}</small></span></a></li>`).join("");
+  return `<nav class="indice" aria-label="Partes del proyecto">${suelto("resumen")}<ol class="linea">${pasos}</ol>${suelto("corto")}</nav>`;
+}
+
+/* lo siguiente que toca hacer en el proyecto (en el cartel del Resumen) */
+function accionHTML(prog) {
+  if (!prog || prog.en_curso) return "";
+  const p = PASO[prog.siguiente], base = `#/p/${encodeURIComponent(datos.slug)}/`;
+  return `<div class="ca-acc">${p ? `<a class="boton pral" href="${base}${p.pestaña}${p.sub ? "." + p.sub : ""}">Ir a ${esc(p.nombre)}</a><a class="boton claro" href="${base}corto">${icono("generar")}Generar todo lo que falta</a>`
+    : `<a class="boton pral" href="${base}resumen.videos">Ver los vídeos</a>`}</div>`;
+}
+
+/* explicación larga de una pestaña: plegada, a un clic */
+const ayudaHTML = (texto) => (texto ? `<details class="ayuda-p"><summary>${icono("info")}Cómo funciona</summary><div>${texto}</div></details>` : "");
+
 function pintarProyecto() {
   const g = datos.guion, slug = datos.slug;
   const enCurso = pestañasTrabajo(datos.trabajo);
   const subs = subpestañas(vista.pestaña);
   if (subs.length && !subs.some(([id]) => id === vista.sub)) vista.sub = subs[0][0];
   if (vista.sub) prefs.sub[vista.pestaña] = vista.sub;
-  const pest = PESTAÑAS.map(([id, n, d]) => `<a href="#/p/${encodeURIComponent(slug)}/${id}" title="${esc(d)}${enCurso.has(id) ? " · ⏳ trabajando ahora" : ""}"
-    class="${id === vista.pestaña ? "activa" : ""} ${enCurso.has(id) ? "trabajando" : ""}">${icono(id)}<span>${n}</span></a>`).join("");
-  const pActual = PESTAÑAS.find(([id]) => id === vista.pestaña);
-  const subNav = subs.length ? `<nav class="subpestañas"><span class="sub-ruta">${icono(vista.pestaña)}${esc(pActual?.[1] || "")}<i>›</i></span>${subs.map(([id, n, cnt]) =>
-    `<a href="#/p/${encodeURIComponent(slug)}/${vista.pestaña}.${id}" class="${id === vista.sub ? "activa" : ""}">${esc(n)}${cnt != null && cnt !== "" ? `<span class="sub-cnt">${esc(cnt)}</span>` : ""}</a>`).join("")}</nav>` : "";
+  const [, nombre, desc] = PESTAÑAS.find(([id]) => id === vista.pestaña) || [null, "", ""];
+  const subNav = subs.length ? `<nav class="subpestañas" aria-label="${esc(nombre)}">${subs.map(([id, n, cnt]) =>
+    `<a href="#/p/${encodeURIComponent(slug)}/${vista.pestaña}.${id}" class="${id === vista.sub ? "activa" : ""}">${ICONO_SUB[id] ? icono(ICONO_SUB[id]) : ""}${esc(n)}${cnt != null && cnt !== "" ? `<span class="sub-cnt">${esc(cnt)}</span>` : ""}</a>`).join("")}</nav>` : "";
   const titulo = g?.titulo || datos.encargo?.titulo || datos.propuesta?.titulo || slug;
+  const compartido = g && ["guion", "audio"].includes(vista.pestaña) && datos.variantes?.length > 1
+    ? ` <span title="${esc(datos.variantes.map((v) => v.nombre).join(", "))}">${vista.pestaña === "guion" ? "Lo" : "Las"} comparten todos los estilos.</span>` : "";
+  // de fondo, el último plano que ya tenga imagen (la portada suele verse justo debajo)
+  const conImagen = planosDe().map((x) => elegidaDe(`kf/${x.id}`)).filter(Boolean), fondo = conImagen[conImagen.length - 1]?.archivo || datos.portada;
+  const prog = datos.progreso, pasos = pasosCorto(enCurso), n = pasos.findIndex((p) => p.id === vista.pestaña);
+  const vecino = (p, txt, cls) => (p ? `<a class="${cls}" href="#/p/${encodeURIComponent(slug)}/${p.id}"><small>${txt}</small><b>${icono(p.id)}${p.nombre}</b></a>` : "<span></span>");
+  const seguir = n < 0 ? "" : `<nav class="vecinos" aria-label="Pasos vecinos">${vecino(pasos[n - 1], "← Paso anterior", "")}${vecino(pasos[n + 1], "Paso siguiente →", "sig")}</nav>`;
   $("#app").innerHTML = `
-    <div class="cabecera-proy">
-      ${datos.portada ? `<img class="mini-portada" src="${urlMini(slug, datos.portada, 320)}" alt="">` : ""}
-      <div><a class="volver pequeño" href="#/">← Proyectos</a><h1>${esc(titulo)}</h1>
-        <div class="fila chips suave">${esc(slug)} · creado ${esc(hace(datos.creado))}
-          ${g ? `${chip(`⏱ ${g.duracion_objetivo_s} s objetivo`)} ${g.con_voz === false ? chip("🔇 sin voz") : chip("🎙️ con narración")}` : ""}</div>
+    <header class="cartel ${vista.pestaña === "resumen" ? "" : "bajo"}">
+      ${fondo ? `<img class="ca-fondo" src="${urlArchivo(slug, fondo)}" alt="">` : ""}
+      <div class="ca-tit"><a class="volver" href="#/">← Proyectos</a><h1>${esc(titulo)}</h1>
+        ${prog ? `<p><b>${prog.porcentaje} %</b>${fraseEstado(prog)}</p>` : "<p>Aún sin guion</p>"}
+        ${vista.pestaña === "resumen" ? accionHTML(prog) : ""}</div>
+      ${variantesHTML()}
+    </header>
+    <div class="proy">
+      ${indiceHTML(enCurso)}
+      <div class="proy-cont">
+        <div id="banda"></div>
+        <div class="cont-cab">${n < 0 ? "" : `<span class="cc-paso ${pasos[n].estado}">Paso ${n + 1} de ${pasos.length} · ${pasos[n].texto}</span>`}<h2>${icono(vista.pestaña)}${esc(nombre)}</h2>${vista.pestaña === "resumen" ? "" : `<p>${esc(desc)}${compartido}</p>`}</div>
+        ${subNav}
+        <section id="contenido"></section>
+        ${seguir}
       </div>
-    </div>
-    ${variantesHTML()}
-    <div id="banda"></div>
-    <div class="nav-proy"><nav class="pestañas">${pest}</nav>${subNav}</div>
-    <section id="contenido"></section>`;
+    </div>`;
   pintarBanda();
   const c = $("#contenido");
   if (!g && vista.pestaña !== "guion") {
-    c.innerHTML = `<div class="banda aviso">📝 ${esc(datos.error || "Falta el guion")}. Hasta que exista no se puede generar nada.</div>
-      <p><a href="#/p/${encodeURIComponent(slug)}/guion">Ir a la pestaña Guion →</a></p>${zonaBorrarHTML()}`;
+    c.innerHTML = `<div class="vacio-grande"><div class="vg-ic">${icono("guion")}</div><p>${esc(datos.error || "Falta el guion")}.</p>
+      <p class="pequeño">Todo lo demás sale de él: hasta que exista no se puede generar nada.</p>
+      <p><a class="boton" href="#/p/${encodeURIComponent(slug)}/guion">Ir al guion</a></p></div>${zonaBorrarHTML()}`;
     return;
   }
   ({ resumen: pintarResumen, guion: pintarGuion, montaje: pintarMontaje, corto: pintarCorto }[vista.pestaña] || pintarEtapas)(c);
-  if (["guion", "audio"].includes(vista.pestaña) && datos.variantes?.length > 1) {
-    c.insertAdjacentHTML("afterbegin", `<div class="banda compartido pequeño">🔗 ${vista.pestaña === "guion" ? "El guion" : "La música y las voces"}
-      ${vista.pestaña === "guion" ? "es" : "son"} de la historia: ${vista.pestaña === "guion" ? "lo comparten" : "las comparten"} todas las variantes de estilo
-      (${datos.variantes.map((v) => esc(v.nombre)).join(", ")}).</div>`);
-  }
 }
 
 /* pestañas donde se ve lo que hace el trabajo en curso (las de otra variante de estilo no: ahí late su pastilla) */
@@ -155,8 +231,9 @@ function pintarBanda() {
   const b = $("#banda");
   if (!b) return;
   const t = datos.trabajo;
-  b.innerHTML = t ? `<div class="banda curso"><div class="fila entre"><span>⏳ En curso: <code>${esc(t.orden)}</code></span>
-      <a href="#/t/${t.id}">Ver en Trabajos →</a></div><pre class="log corto" id="cola-log"></pre></div>` : "";
+  b.innerHTML = t ? `<details class="en-marcha" ${prefs.verLog ? "open" : ""}><summary><span class="em-led"></span><b>${esc(t.corto ? "Generando el corto" : t.etapa && PASO[t.etapa] ? `Generando: ${PASO[t.etapa].nombre}` : "Trabajando")}</b>
+      <span class="em-ver">Ver el detalle</span><a href="#/t/${t.id}">Abrir en Trabajos</a></summary><p class="pequeño"><code>${esc(t.orden)}</code></p><pre class="log corto" id="cola-log"></pre></details>` : "";
+  b.querySelector("summary")?.addEventListener("click", (e) => { if (!e.target.closest("a")) prefs.verLog = !e.currentTarget.parentElement.open; });
   if (t) seguirLog(t.id, $("#cola-log"), 8);
 }
 
@@ -173,74 +250,57 @@ function avisosHTML() {
 function pintarResumen(c) {
   if (vista.sub === "storyboard") return pintarStoryboard(c);
   if (vista.sub === "videos") return pintarVideos(c);
-  const slug = datos.slug, res = datos.resumen || {}, esp = datos.esperados || {}, g = datos.guion;
-  let num = 0;
-  const grupos = GRUPOS.map((gr) => {
-    const pasosGr = PASOS.filter((p) => p.grupo === gr.id && (!p.opcional || esp[p.etapa]));
-    const pasos = pasosGr.map((p) => {
-      num++;
-      let cuerpo;
-      if (p.etapa === "guion") cuerpo = `<span class="cnt el">✔ ${g.escenas.length} escena${g.escenas.length === 1 ? "" : "s"} · ${planosDe().length} planos</span>`;
-      else if (p.etapa === "montaje") {
-        const n = datos.finales.filter((f) => f.tipo === "video").length;
-        cuerpo = n ? `<span class="cnt el">🎬 ${n} vídeo${n > 1 ? "s" : ""} montado${n > 1 ? "s" : ""}</span>` : '<span class="suave pequeño">sin montar</span>';
-      } else if ((p.etapa === "voz" || p.etapa === "voz_diseno") && g.con_voz === false) cuerpo = '<span class="suave pequeño">sin voz (no aplica)</span>';
-      else cuerpo = contadores(res[p.etapa], esp[p.etapa]) + barra(res[p.etapa]?.elegidas || 0, esp[p.etapa]);
-      const pest = PESTAÑAS.find(([id]) => id === p.pestaña);
-      return `<a class="paso" href="#/p/${encodeURIComponent(slug)}/${p.pestaña}${p.sub ? "." + p.sub : ""}" style="--c:${gr.color}" title="Ir a la pestaña ${esc(pest?.[1] || "")}">
-        <span class="num">${num}</span>
-        <div class="paso-titulo"><span class="paso-icono">${p.icono}</span><h3>${esc(p.nombre)}</h3></div>
-        <p class="paso-desc">${esc(p.desc || "")}</p>
-        <div class="paso-cuerpo">${cuerpo}</div>
-        <span class="paso-pest">${pest ? `${icono(pest[0])} ${esc(pest[1])} →` : ""}</span></a>`;
-    }).join("");
-    const n = pasosGr.length;
-    return `<div class="grupo" style="--c:${gr.color};--n:${n}"><div class="grupo-cab">${gr.icono} ${gr.nombre}</div><div class="grupo-pasos">${pasos}</div></div>`;
+  const slug = datos.slug, g = datos.guion, planos = planosDe();
+  // lo mejor que hay para ver de este estilo: el vídeo montado de más calidad o, si no, la portada
+  const mejor = (datos.videos || []).filter((v) => v.estilo === datos.estilo?.id).map((f) => ({ f, t: tipoVideo(f) }))
+    .sort((a, b) => (RANGO_VIDEO[a.t.fmt] ?? 9) - (RANGO_VIDEO[b.t.fmt] ?? 9) || b.f.mtime - a.f.mtime)[0];
+  const pantalla = mejor
+    ? `<video controls preload="none" poster="${urlMini(slug, mejor.f, 960)}" src="${urlArchivo(slug, mejor.f)}"></video>`
+    : datos.portada ? `<img src="${urlMini(slug, datos.portada, 960)}" alt="">`
+    : `<div class="sin-img">${icono("fotogramas")}Aquí se verá el corto cuando tenga imágenes</div>`;
+  const datosP = [["trabajos", "Duración", `${g.duracion_objetivo_s} s`], ["guion", "Guion", `${g.escenas.length} escena${g.escenas.length === 1 ? "" : "s"}, ${planos.length} planos`],
+    ["voz", "Voz", g.con_voz === false ? "sin voz" : "con narración"], ["estilo", "Estilo", esc(datos.estilo?.nombre || "")],
+    ["pantalla", "En pantalla", mejor ? `${esc(mejor.t.nombre)}${mejor.t.calidad ? `, ${esc(mejor.t.calidad)}` : ""}` : datos.portada ? "fotograma de portada" : ""],
+    ["fecha", "Creado", `<span title="${esc(hora(datos.creado))}">${esc(hace(datos.creado))}</span>`], ["carpeta", "Carpeta", `<code>${esc(slug)}</code>`]].filter(([, , v]) => v);
+
+  const tira = planos.map((p) => {
+    const t = elegidaDe(`kf/${p.id}`);
+    return `<figure class="ti-plano">${t ? `<div class="ti-img" data-ver="kf/${esc(p.id)}|${t.id}"><img loading="lazy" src="${urlMini(slug, t.archivo, 360)}" alt="${esc(p.accion || p.id)}"></div>` : `<div class="ti-img vacia">${faltaHTML("keyframes", p.id, `kf/${p.id}`, true)}</div>`}
+      <figcaption title="${esc(p.accion || "")}"><b>${esc(p.id)}</b> ${esc(p.duracion_s)} s</figcaption></figure>`;
   }).join("");
+
   c.innerHTML = `
-    <h2 class="primero">Estado del proyecto${datos.variantes?.length > 1 ? ` <span class="suave">· ${esc(datos.estilo.nombre)}</span>` : ""}</h2>
-    ${barraEstado(datos.progreso, slug) || '<p class="suave">No se pudo calcular el estado.</p>'}
+    <div class="portal">
+      <div class="po-pantalla">${pantalla}</div>
+      <div class="po-info">
+        <dl class="po-datos">${datosP.map(([ic, k, v]) => `<div>${icono(ic)}<dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
+      </div>
+    </div>
     ${avisosHTML()}
-    <h2>Proceso y pestañas</h2>
-    <p class="suave">Del relato al corto, en orden: cada paso parte de lo elegido en el anterior. Pulsa un paso para ir a su pestaña.
-      ⭐ = elegidos de los que pide el guion.</p>
-    <div class="pipeline">${grupos}</div>
-    ${LEYENDA}
+    <div class="sec-cab"><h3>Planos</h3><a href="#/p/${encodeURIComponent(slug)}/resumen.storyboard">Ver el storyboard</a></div>
+    <div class="tira-planos">${tira}</div>
     ${zonaBorrarHTML()}`;
 }
 
-/* 🗑 borrar la variante activa o el proyecto entero: plegado al final de Resumen › Estado; pide escribir el nombre */
+/* borrar la variante activa o el proyecto entero: plegado al final de Resumen › Estado; pide escribir el nombre */
+/* al pie del Resumen: borrar el estilo que se ve (si hay más y no es el principal) o el proyecto; lo que se pierde se explica al confirmar */
 function zonaBorrarHTML() {
-  const v = datos.estilo, vs = datos.variantes || [];
+  const v = datos.estilo, vs = datos.variantes || [], no = datos.trabajo ? "disabled title='Hay un trabajo en curso en este proyecto: espera a que acabe'" : "";
   const varias = datos.guion && v && vs.length > 1, principal = vs.find((x) => x.id === v?.id)?.principal;
-  const ocupado = !!datos.trabajo;
-  return `<details class="zona-borrar" data-zona-borrar><summary>🗑 Borrar… <span class="suave pequeño">· ${varias ? "esta variante de estilo o " : ""}el proyecto entero (no se puede deshacer)</span></summary>
-    <div class="zb-cuerpo">
-      ${varias ? `<div class="zb-op"><div><b>Variante «${esc(v.nombre)}»</b>
-          <p class="suave pequeño">${principal ? "Es la principal (★, el estilo del guion): no se borra sola. Cambia antes el estilo del guion en Guion › shots.json, o borra el proyecto entero."
-            : "Sus referencias, fotogramas, vídeos, acabados, montajes y hojas de contacto. El guion, la música y las voces se quedan: son de la historia."}
-          <span data-ocupa="var"></span></p></div>
-        <button class="peligro" data-borrar-variante="${esc(v.id)}" ${principal || ocupado ? "disabled" : ""}>Borrar la variante</button></div>` : ""}
-      <div class="zb-op"><div><b>Proyecto «${esc(datos.guion?.titulo || datos.slug)}»</b>
-          <p class="suave pequeño">Todo: relato, encargo, guion, música, voces${vs.length > 1 ? ` y las ${vs.length} variantes de estilo` : ", imágenes y vídeos"}. <span data-ocupa="proy"></span></p></div>
-        <button class="peligro" data-borrar-proyecto ${ocupado ? "disabled" : ""}>Borrar el proyecto</button></div>
-      ${ocupado ? '<p class="pequeño">⏳ Hay un trabajo en curso en este proyecto: espera a que acabe para borrar.</p>' : ""}
-    </div></details>`;
+  return `<div class="zona-borrar">
+    ${varias && !principal ? `<button type="button" class="borra" data-borrar-variante="${esc(v.id)}" ${no}>${icono("borrar")}Borrar el estilo ${esc(v.nombre)}</button>` : ""}
+    <button type="button" class="borra" data-borrar-proyecto ${no}>${icono("borrar")}Borrar el proyecto</button></div>`;
 }
 
 const megasGb = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.max(0.1, b / 1e6).toFixed(1)} MB`);
 
-document.addEventListener("toggle", async (ev) => {
-  const det = ev.target;
-  if (!det.matches?.("details[data-zona-borrar]") || !det.open || det.dataset.cargado) return;
-  det.dataset.cargado = "1";
+/* «Ocupa 80 MB en 46 archivos.», para saber qué se borra */
+async function loQueOcupa(estilo) {
   try {
-    const o = await api("GET", `/api/proyectos/${encodeURIComponent(datos.slug)}/ocupa`);
-    const pon = (sel, x) => { const el = det.querySelector(sel); if (el && x) el.textContent = x.archivos ? `Ocupa ${megasGb(x.bytes)} en ${x.archivos} archivo${x.archivos > 1 ? "s" : ""}.` : "Está vacía."; };
-    pon('[data-ocupa="proy"]', o);
-    pon('[data-ocupa="var"]', o.variantes[datos.estilo?.id]);
-  } catch { /* sin tamaño no pasa nada */ }
-}, true);
+    const o = await api("GET", `/api/proyectos/${encodeURIComponent(datos.slug)}/ocupa`), x = estilo ? o.variantes[estilo] : o;
+    return x?.archivos ? ` Ocupa ${megasGb(x.bytes)} en ${x.archivos} archivo${x.archivos > 1 ? "s" : ""}.` : "";
+  } catch { return ""; }  // sin tamaño no pasa nada
+}
 
 async function confirmarBorrado(titulo, texto, clave) {
   const v = await preguntar({ titulo, texto: `${texto}\n\nNo hay papelera: no se puede deshacer. Escribe «${clave}» para confirmar.`, campo: true, ok: "Borrar para siempre", tono: "mal" });
@@ -256,18 +316,18 @@ document.addEventListener("click", async (ev) => {
   try {
     if (bv) {
       const e = bv.dataset.borrarVariante, nombre = datos.estilo.nombre;
-      if (!await confirmarBorrado(`Borrar la variante ${nombre}`, `Se borra estilos/${e}/ de «${slug}»: referencias, fotogramas, vídeos y montajes de este estilo. El guion, la música y las voces se quedan.`, e)) return;
+      if (!await confirmarBorrado(`Borrar el estilo ${nombre}`, `Se borran sus referencias, fotogramas, vídeos y montajes. El guion, la música y las voces se quedan: son de la historia.${await loQueOcupa(e)}`, e)) return;
       const r = await api("DELETE", `/api/proyectos/${encodeURIComponent(slug)}/variantes/${encodeURIComponent(e)}?confirmar=${encodeURIComponent(e)}`);
-      avisar(`🗑 Variante ${nombre} borrada (${megasGb(r.bytes)} liberados).`);
+      avisar(`Estilo ${nombre} borrado (${megasGb(r.bytes)} liberados).`);
       guardarEstilo(slug, "");
       datos = await cargarDetalle(slug);
       pintarProyecto();
     } else {
-      if (!await confirmarBorrado(`Borrar el proyecto ${slug}`, `Se borra la carpeta entera del proyecto: relato, guion, música, voces y todas las variantes de estilo con sus imágenes y vídeos.`, slug)) return;
+      if (!await confirmarBorrado(`Borrar «${datos.guion?.titulo || datos.encargo?.titulo || slug}»`, `Se borra el proyecto entero: relato, guion, música, voces y todos los estilos con sus imágenes y vídeos.${await loQueOcupa()}`, slug)) return;
       const r = await api("DELETE", `/api/proyectos/${encodeURIComponent(slug)}?confirmar=${encodeURIComponent(slug)}`);
       guardarEstilo(slug, "");
       datos = null;
-      avisar(`🗑 Proyecto ${slug} borrado (${megasGb(r.bytes)} liberados).`);
+      avisar(`Proyecto ${slug} borrado (${megasGb(r.bytes)} liberados).`);
       location.hash = "#/";
     }
   } catch (e) {
@@ -281,7 +341,7 @@ function pintarStoryboard(c) {
     const kf = elegidaDe(`kf/${p.id}`), acab = elegidaDe(`acab/${p.id}`), vid = acab || elegidaDe(`vid/${p.id}`), nar = elegidaDe(`nar/${p.id}`);
     const media = (t, clave, etiqueta) => t
       ? `<div class="sb-media" data-ver="${esc(clave)}|${t.id}"><img loading="lazy" src="${urlMini(slug, t.archivo, 360)}">${t.archivo.tipo === "video" ? '<span class="play">▶</span>' : ""}<span class="sb-et">${etiqueta}</span></div>`
-      : `<div class="hueco">${etiqueta}: —</div>`;
+      : `<div class="sb-falta">${faltaHTML(clave.startsWith("kf/") ? "keyframes" : "video", p.id, clave, true)}<span class="sb-et">sin ${etiqueta}</span></div>`;
     return `<div class="plano-sb">
       <div class="medios">${media(kf, `kf/${p.id}`, "fotograma")}${media(vid, acab ? `acab/${p.id}` : `vid/${p.id}`, acab ? "clip acabado" : "clip")}</div>
       <div class="texto">
@@ -322,9 +382,9 @@ function pintarVideos(c) {
     const lista = vids.filter((v) => v.estilo === e).map((f) => ({ f, t: tipoVideo(f) }))
       .sort((a, b) => (RANGO_VIDEO[a.t.fmt] ?? 9) - (RANGO_VIDEO[b.t.fmt] ?? 9) || b.f.mtime - a.f.mtime);
     const fichas = lista.map(({ f, t }) => `<div class="vid-ficha f-${esc(t.fmt)}">
-        <video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>
+        <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}</div>
         <div class="vf-pie"><div class="vf-tit"><span class="vf-ic">${t.icono}</span><b>${esc(t.nombre)}</b>
-          ${etiquetaDuracion(f)}${t.modelo ? `<span class="vf-modelo">${esc(t.modelo)}</span>` : ""}</div>
+          ${t.modelo ? `<span class="vf-modelo">${esc(t.modelo)}</span>` : ""}</div>
           <div class="fila entre"><span class="suave pequeño">${esc(t.calidad)}${t.calidad ? " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</span>
             <span class="salida-acc">${f.srt ? `<a class="mini bajar" href="${urlArchivo(slug, { ruta: f.srt, v: f.v })}" download title="Subtítulos (.srt)">💬 .srt</a>` : ""}
             <a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar (${megas(f.bytes)})">⬇️</a></span></div>
@@ -344,88 +404,376 @@ function hablantesDe() {
   return [["narrador", "Narrador"], ...g.personajes.filter((p) => ids.has(p.id)).map((p) => [p.id, p.nombre])];
 }
 
-function opcionesFiltro(etapa) {
-  const g = datos.guion;
-  if (etapa === "referencias") return [["Personajes", g.personajes.map((p) => [p.id, p.nombre])], ["Localizaciones", g.localizaciones.map((l) => [l.id, l.id])]];
-  if (etapa === "vistas") return [["Personajes", g.personajes.filter((p) => p.tipo !== "objeto").map((p) => [p.id, p.nombre])]];
-  if (etapa === "voz_diseno") return [["Hablantes", hablantesDe()]];
-  if (etapa === "keyframes_fin") return g.escenas.map((e) => [`Escena ${e.id}`, e.planos.filter(conFin).map((p) => [p.id, p.id])]).filter(([, ops]) => ops.length);
-  return g.escenas.map((e) => [`Escena ${e.id}`, [[e.id, `🎬 ${e.id} entera`, "escena"], ...e.planos.map((p) => [p.id, p.id, e.id])]]);
+/* «?» con la explicación al pasar el ratón o al enfocarlo; y una fila de formulario: nombre a la izquierda, control a la derecha */
+const ay = (texto) => (texto ? `<span class="ay" tabindex="0" role="note" aria-label="${esc(texto)}" data-ay="${esc(texto)}">?</span>` : "");
+/* «i» de los modelos: su ficha, con lo que tarda y lo que ocupa a la vista */
+const cifra = (txt) => { const m = /^((?:≈|<)?\s?[\d.,]+(?:-[\d.,]+)?\s?(?:s|min|GB|MB))\s*(.*)$/.exec(txt || ""); return m ? [m[1], m[2].replace(/^\((.*)\)$/, "$1")] : [txt, ""]; };
+function ayModelo(ms) {
+  if (!ms.length) return "";
+  const dato = (ic, txt, que) => { const [n, resto] = cifra(txt); return txt && txt !== "—" ? `<span class="mf-dato">${icono(ic)}<span><b>${esc(n)}</b><small>${esc([que, resto].filter(Boolean).join(" "))}</small></span></span>` : ""; };
+  const nombre = (m) => /^([^(·]+?)\s*(?:\((.*)\)|· \S+ (.*))?$/.exec(m.n) || [m.n, m.n];
+  return `<span class="ay mf-i" tabindex="0" role="note" aria-label="${esc(ms.map((m) => `${m.n}: ${m.uso} ${m.t}. Ocupa ${m.tam}`).join("\n"))}">i<span class="mf" aria-hidden="true">${ms.map((m) => {
+    const [, n, sub, sub2] = nombre(m);
+    return `<span class="mf-mod"><span class="mf-cab"><b>${esc(n)}</b>${ms.length > 1 && m.def ? "<em>por defecto</em>" : ""}</span><small>${esc([sub || sub2, m.de].filter(Boolean).join(" · "))}</small>
+      <span class="mf-uso">${esc(m.uso)}</span><span class="mf-datos">${dato("trabajos", m.t, "")}${dato("disco", m.tam, "ocupa")}</span></span>`;
+  }).join("")}</span></span>`;
 }
+/* que la ficha no se salga de la pantalla */
+for (const ev of ["mouseover", "focusin"]) document.addEventListener(ev, (e) => {
+  const i = e.target.closest?.(".mf-i"), f = i?.querySelector(".mf");
+  if (!f) return;
+  i.classList.remove("arriba");
+  f.style.setProperty("--dx", "0px");
+  const r = f.getBoundingClientRect(), y = i.getBoundingClientRect();
+  if (r.bottom > innerHeight - 8 && y.top > r.height + 70) i.classList.add("arriba");
+  f.style.setProperty("--dx", `${Math.min(0, document.documentElement.clientWidth - 10 - r.right)}px`);
+});
+const filaCampo = (nombre, control, ayuda = "", cls = "") => `<div class="fo-fila ${cls}"><span class="fo-et">${nombre}${ay(ayuda)}</span><div class="fo-ctl">${control}</div></div>`;
 
 function campoHTML(c, paso) {
-  const sel = (name, ops, def) => `<select name="${name}">${ops.map(([v, t]) => `<option value="${esc(v)}" ${v === def ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
-  const td = TOMAS_DEF()[paso?.etapa];
+  const sel = (name, ops, def, etq) => `<select name="${name}" aria-label="${esc(etq)}">${ops.map(([v, t]) => `<option value="${esc(v)}" ${v === def ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const num = (name, def, max, etq) => `<input name="${name}" type="number" min="1" max="${max}" placeholder="${def}" aria-label="${esc(etq)}">`;
+  const casilla = (name, txt) => `<label class="check"><input type="checkbox" name="${name}"> ${txt}</label>`;
   switch (c) {
-    case "filtro": {
-      const porEscena = !["referencias", "vistas", "voz_diseno"].includes(paso.etapa);
-      return `<div class="campo ancho"><span class="etq">🎯 Qué generar</span>
-      <div class="selector">${opcionesFiltro(paso.etapa).map(([grupo, ops]) => `<span class="sel-grupo"><i>${esc(grupo)}</i>${ops.map(([v, t, esc_]) =>
-        `<label class="sel-chip ${esc_ === "escena" ? "escena" : ""}"><input type="checkbox" name="filtro" value="${esc(v)}" ${esc_ === "escena" ? `data-escena-todo="${esc(v)}"` : esc_ ? `data-de-escena="${esc(esc_)}"` : ""}>${esc(t)}</label>`).join("")}</span>`).join("")}</div>
-      <small>Sin marcar nada = todo.${porEscena ? " Marcar «escena entera» equivale a marcar todos sus planos." : ""} Lo ya hecho no se repite: solo se generan las versiones que falten.</small></div>`;
+    case "modelos": return modelosCampo(paso?.etapa === "corto" ? "video" : paso?.etapa, paso?.etapa === "corto" ? "Modelo de vídeo" : "Modelo");
+    case "formato_corto": return filaCampo("Calidad", sel("formato_corto", [["borrador", "Borrador · rápido"], ["estandar", "Estándar · 24 fps"], ["final", "Final · 24 fps y 1080p"]], "borrador", "Calidad"),
+      `Todo se genera en borrador; estándar y final añaden el acabado (escalador del estilo: ${datos.estilo?.escalador || CFG.escalador}) y tardan bastante más.`);
+    case "tomas_imagen": return filaCampo("Versiones de imagen", num("tomas_imagen", 1, 4, "Versiones por imagen"), "De cada referencia y fotograma. Las vistas, la música y las voces van de una en una. Vacío = 1.");
+    case "tomas_video": return filaCampo("Versiones de vídeo", num("tomas_video", CFG.tomas.video, 4, "Versiones de vídeo por plano"), `Por plano. Se monta la primera; las demás quedan para elegir luego en Vídeo. Vacío = ${CFG.tomas.video}.`);
+    case "calidad_montaje": {
+      const NIVEL = { final: [3, "La mejor"], estandar: [2, "Intermedia"], borrador: [1, "Básica"] };
+      const fs = Object.keys(CFG.formatos).sort((x, y) => (NIVEL[y]?.[0] || 0) - (NIVEL[x]?.[0] || 0));
+      return filaCampo("Calidad", `<div class="cajas" role="radiogroup" aria-label="Calidad">${fs.map((f) => { const [n, t] = NIVEL[f] || [0, ""], [, cal, txt] = FORMATOS_AYUDA[f] || [];
+        return `<label class="caja"><input type="radio" name="formato" value="${esc(f)}" ${f === CFG.formato_mejora ? "checked" : ""}><span><b>${f === "estandar" ? "Estándar" : esc(f[0].toUpperCase() + f.slice(1))}</b>
+          <span class="nivel" title="Calidad: ${n} de 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "si" : ""}"></i>`).join("")}${t}</span><strong>${esc(cal)}</strong><small>${esc(txt)}</small></span></label>`; }).join("")}</div>`);
     }
-    case "tomas": return paso.etapa === "video"
-      ? `<div class="campo">🔢 Versiones por plano<input name="tomas" type="number" min="1" max="8" placeholder="${td}">
-      <span class="modo-tomas pequeño">
-        <label title="Completa lo que falte: con 2 hechas y N = 3 genera 1; con 3 hechas no hace nada."><input type="radio" name="nueva_toma" value="" checked> hasta N</label>
-        <label title="Genera N nuevas aunque ya haya hechas (otras semillas), sin descartar las que tienes: con 3 hechas y N = 2 acabas con 5."><input type="radio" name="nueva_toma" value="on"> N más</label></span>
-      <small>«Hasta N» completa lo que falte; «N más» añade N aunque ya haya. Vacío = ${td}; se cuentan por modelo.</small></div>`
-      : `<label class="campo">🔢 Versiones por ${esc(paso.elemento)}<input name="tomas" type="number" min="1" max="8" placeholder="${td}">
-      <small>Cuántas candidatas quieres para elegir. Solo se generan las que falten: con 2 hechas y pidiendo 2, no hace nada (las descartadas no cuentan). Vacío = ${td}.</small></label>`;
-    case "modelos": return modelosCampo(paso?.etapa === "corto" ? "video" : paso?.etapa, paso?.etapa === "corto" ? "🧠 Modelo de vídeo" : "🧠 Modelo");
-    case "formato_corto": return `<label class="campo">🏁 Hasta dónde${sel("formato_corto", [["borrador", "✏️ borrador · rápido (por defecto)"], ["estandar", "📺 estándar · + interpolar a 24 fps"], ["final", "🖥️ final · + interpolar y escalar a 1080p"]], "borrador")}
-      <small>Todo se genera en borrador; estándar y final añaden ✨ Acabado (escalador del estilo: ${esc(datos.estilo?.escalador || CFG.escalador)}) y tardan bastante más.</small></label>`;
-    case "tomas_imagen": return `<label class="campo">🖼️ Versiones por imagen<input name="tomas_imagen" type="number" min="1" max="4" placeholder="1">
-      <small>Referencias y fotogramas (las vistas, la música y las voces van de una en una). Vacío = 1.</small></label>`;
-    case "tomas_video": return `<label class="campo">🎞️ Versiones de vídeo por plano<input name="tomas_video" type="number" min="1" max="4" placeholder="${CFG.tomas.video}">
-      <small>Se monta la primera; las demás quedan para elegir luego en 🎞️ Vídeo. Vacío = ${CFG.tomas.video}.</small></label>`;
+    case "escalador_montaje": return filaCampo("Escalador", `<div class="cajas cajas-esc" role="radiogroup" aria-label="Escalador">${MODELOS.escalado.map((m) => `<label class="caja"><input type="radio" name="escalador" value="${esc(m.v)}" ${m.v === (datos.estilo?.escalador || CFG.escalador) ? "checked" : ""}>
+        <span><b>${esc(m.n.split(" · ")[0])}</b><small>${esc(m.uso)}</small></span></label>`).join("")}</div>`, "Qué clips acabados usar si los hay de los dos. Solo cuenta en calidad final (1080p).");
     case "formato": {
       const fs = Object.keys(CFG.formatos).filter((f) => paso?.etapa !== "acabado" || f !== CFG.formato_por_defecto);
-      return `<label class="campo">📐 Formato${sel("formato", fs.map((f) => [f, `${FORMATOS_AYUDA[f]?.[0] || ""} ${f} · ${FORMATOS_AYUDA[f]?.[1] || ""}`]), CFG.formato_mejora)}
-      <small>${paso?.etapa === "acabado" ? "Estándar solo interpola; final interpola y escala a 1080p (ver la tabla)." : "Resolución de salida: usa lo mejor que haya de cada plano (ver la vista previa)."}</small></label>`;
+      return filaCampo("Calidad", sel("formato", fs.map((f) => [f, `${f[0].toUpperCase()}${f.slice(1)} · ${FORMATOS_AYUDA[f]?.[1] || ""}`]), CFG.formato_mejora, "Calidad"),
+        paso?.etapa === "acabado" ? "Estándar solo añade fluidez (24 fps); final añade fluidez y resolución (1080p)." : "Resolución de salida: usa lo mejor que haya de cada plano (mira la vista previa).");
     }
-    case "escalador_corto": return `<div class="campo ancho solo-final" hidden>${modelosCampo("escalado", "🔍 Escalador del acabado · solo en final (1080p)")}</div>`;
-    case "escalador": return `<label class="campo">🔍 Escalador${sel("escalador", [["esrgan", "Real-ESRGAN (rápido, 2D)"], ["seedvr2", "SeedVR2 (textura, lento)"]], datos.estilo?.escalador || CFG.escalador)}
-      <small>Solo actúa si el formato escala a 1080p (final).</small></label>`;
-    case "perfil": return `<span class="aviso-maq pequeño"></span><label class="maq-sel" title="Máquina donde se ejecuta: debe estar encendida (pestaña Servidores)">🖥️${sel("perfil", CFG.perfiles.map((p) => {
-      const m = INFRA.find((x) => x.nombre === p);
-      return [p, `${p}${m ? (m.estado === "encendida" ? " · 🟢 encendida" : m.estado === "parcial" ? " · 🟡 a medias" : " · ⚪ apagada") : ""}`];
-    }), CFG.perfil_por_defecto)}</label>`;
-    case "nueva_toma": return `<label class="campo check"><input type="checkbox" name="nueva_toma"> ➕ Versiones extra
-      <small>${paso.etapa === "voz" ? "Vuelve a leer cada frase aunque ya esté hecha, sin borrar la anterior: para comparar." : "Genera N versiones más de cada plano aunque ya haya hechas, sin descartar las anteriores: para probar otra semilla."}</small></label>`;
-    case "sin_subtitulos": return `<label class="campo check"><input type="checkbox" name="sin_subtitulos"> 💬 Sin subtítulos en la imagen<small>Por defecto el animatic lleva los subtítulos grabados en la imagen; el .srt se genera igual.</small></label>`;
-    case "sin_video": return `<label class="campo check"><input type="checkbox" name="sin_video"> 🖼️ Solo fotogramas<small>Ignora los clips: fotogramas con zoom lento (útil antes de generar vídeo).</small></label>`;
-    case "subtitulos_quemados": return `<label class="campo check"><input type="checkbox" name="subtitulos_quemados"> 💬 Subtítulos en la imagen<small>Además de la pista que se activa en el reproductor, los graba en la imagen.</small></label>`;
-    case "etapa_contact": return `<label class="campo">🗂️ Etapa${sel("etapa_contact", [["referencias", "referencias"], ["vistas", "vistas"], ["keyframes", "fotogramas"], ["keyframes_fin", "fotogramas finales"], ["video", "vídeo"]], "keyframes")}
-      <small>Una imagen con todas las tomas de esa etapa.</small></label>`;
+    case "escalador_corto": return `<div class="solo-final" hidden>${modelosCampo("escalado", "Escalador")}</div>`;
+    case "escalador": return filaCampo("Escalador", sel("escalador", [["esrgan", "Real-ESRGAN (rápido, 2D)"], ["seedvr2", "SeedVR2 (textura, lento)"]], datos.estilo?.escalador || CFG.escalador, "Escalador"),
+      "Qué clips acabados usar si los hay de los dos. Solo cuenta en calidad final (1080p).");
+    case "perfil": return filaCampo("Máquina", maqSel(CFG.perfil_por_defecto), "Dónde se ejecuta. Tiene que estar encendida (menú Servidores).");
+    case "sin_subtitulos": return filaCampo("Subtítulos", casilla("sin_subtitulos", "No ponerlos en la imagen"), "Por defecto van grabados en la imagen; el archivo .srt se genera igual.");
+    case "sin_video": return filaCampo("Imágenes", casilla("sin_video", "Usar solo los fotogramas"), "Ignora los clips y usa los fotogramas con un zoom lento: útil antes de generar el vídeo.");
+    case "subtitulos_quemados": return filaCampo("Subtítulos", casilla("subtitulos_quemados", "Grabarlos en la imagen"), "Además de la pista que se activa en el reproductor.");
+    case "etapa_contact": return filaCampo("De qué", sel("etapa_contact", [["referencias", "Referencias"], ["vistas", "Vistas"], ["keyframes", "Fotogramas"], ["keyframes_fin", "Fotogramas finales"], ["video", "Vídeo"]], "keyframes", "Etapa"),
+      "Una imagen con todas las versiones de esa etapa.");
   }
   return "";
 }
-const OPCION = { tomas: "--tomas", modelo: "--modelo", formato: "--formato", escalador: "--escalador",
+const OPCION = { modelo: "--modelo", formato: "--formato", escalador: "--escalador",
   formato_corto: "--formato", tomas_imagen: "--tomas-imagen", tomas_video: "--tomas-video",
   motor: "--motor", perfil: "--perfil", etapa_contact: "--etapa", modelo_musica: null };
 
 function argvDe(form) {
-  const argv = JSON.parse(form.dataset.base), filtro = [];
+  const argv = JSON.parse(form.dataset.base);
   for (const [k, v] of new FormData(form).entries()) {
-    if (k === "filtro") filtro.push(v);
-    else if (k in OPCION) { if (OPCION[k] && String(v).trim() !== "") argv.push(OPCION[k], String(v).trim()); }
+    if (k in OPCION) { if (OPCION[k] && String(v).trim() !== "") argv.push(OPCION[k], String(v).trim()); }
     else if (v === "on") argv.push("--" + k.replace(/_/g, "-"));
   }
-  if (filtro.length) argv.splice(argv.indexOf("--etapa") + 2, 0, "--planos", filtro.join(","));
   return argv;
 }
 
-function formLanzar(titulo, icono, base, campos, boton = "▶ Lanzar", paso = null, extra = "") {
-  const conPerfil = campos.includes("perfil");
-  return `<form class="tarjeta lanzar" data-base='${esc(JSON.stringify(base))}'>
-    <div class="lanzar-cab"><h3>${icono} ${esc(titulo)}</h3>
-      <div class="lanzar-acc">${conPerfil ? campoHTML("perfil", paso) : ""}
-      <button ${datos.trabajo ? "disabled title='hay un trabajo en curso en este proyecto'" : ""}>${esc(boton)}</button></div></div>
-    ${paso?.desc ? `<p class="suave pequeño lanzar-desc">${esc(paso.desc)}</p>` : ""}
-    <div class="campos">${campos.filter((c) => c !== "perfil").map((c) => campoHTML(c, paso)).join("")}</div>
-    <div class="orden pequeño">Equivale a: <code></code></div>${extra}</form>`;
+/* la orden de consola equivalente, para quien la quiera */
+const ORDEN = '<details class="orden"><summary>Ver la orden</summary><code></code></details>';
+const avisoMaq = '<p class="aviso-maq" hidden></p>';
+
+function formLanzar(titulo, base, campos, boton, paso = null, extra = "") {
+  return `<form class="lanzar" data-base='${esc(JSON.stringify(base))}'>
+    <div class="lanzar-cab"><div><h3>${esc(titulo)}</h3>${paso?.desc ? `<p>${esc(paso.desc)}</p>` : ""}</div>
+      <button ${datos.trabajo ? "disabled title='hay un trabajo en curso en este proyecto'" : ""}>${icono(boton === "Montar" ? "montaje" : "generar")}${esc(boton)}</button></div>${avisoMaq}
+    <div class="campos">${campos.map((c) => campoHTML(c, paso)).join("")}</div>${extra}${ORDEN}</form>`;
 }
+
+/* etapa de la que sale esta y que aún no está completa */
+const ANTES = { vistas: "referencias", keyframes: "referencias", keyframes_fin: "keyframes", voz: "voz_diseno", video: "keyframes", acabado: "video" };
+const progresoDe = (etapa) => datos.progreso?.pasos.find((x) => x.etapa === etapa);
+function previoDe(etapa) {
+  const e = progresoDe(ANTES[etapa]);
+  return e?.aplica && e.listos < e.total ? { ...PASO[e.etapa], listos: e.listos, total: e.total } : null;
+}
+
+/* ---- generar: los mismos ajustes (versiones, modelo, máquina) en los tres sitios desde donde se lanza una etapa:
+   el arranque de una etapa vacía, «Otra versión» en la fila de un elemento y «Generar varios» (salen las casillas y la barra de abajo).
+   Salen como la última vez que se usaron (en este navegador). */
+const GEN = { modo: false, sel: new Set(), de: "", abierta: null, etapa: "" };   // eligiendo varios · marcados · de qué etapa y variante son · elemento con «Otra versión» abierta
+const recordado = () => { try { return JSON.parse(localStorage.getItem("orq.generar")) || {}; } catch { return {}; } };
+const bloqueado = () => (datos.trabajo ? "disabled title='hay un trabajo en curso en este proyecto'" : "");
+const QUE_SALE = { video: ["clip", "clips"], voz: ["lectura", "lecturas"], voz_diseno: ["voz", "voces"], musica: ["pieza", "piezas"], acabado: ["clip", "clips"] };
+const SUJETO = { referencias: ["elemento", "elementos"], vistas: ["personaje", "personajes"], voz_diseno: ["voz", "voces"] };
+const cuenta = (n, [uno, varios]) => `${n} ${n === 1 ? uno : varios}`;
+
+/* versiones sin descartar que ya tiene un elemento (las dos vistas de un personaje van juntas: cuenta la que menos tenga) */
+function versionesDe(etapa, filtro) {
+  const ns = datos.items.filter((i) => i.etapa === etapa && filtroDe(i) === filtro).map(activas);
+  return etapa === "vistas" ? (ns.length < 2 ? 0 : Math.min(...ns)) : Math.max(0, ...ns);
+}
+/* cuántos archivos salen de un elemento por cada versión */
+function archivosDe(etapa, filtro) {
+  if (etapa === "vistas") return 2;
+  if (etapa !== "voz") return 1;
+  const p = planosDe().find((x) => x.id === filtro);
+  return p ? !!p.narracion + !!p.dialogo : 1;
+}
+
+function ajustesHTML(etapa, n, etqVersiones) {
+  const p = PASO[etapa], r = recordado(), mio = r[etapa] || {}, ms = MODELOS[etapa === "acabado" ? "escalado" : etapa] || [], elegibles = ms.filter((m) => m.campo);
+  const limpio = (m) => (m.campo === "modelo" && NOMBRE_MODELO_VIDEO[m.v] ? esc(NOMBRE_MODELO_VIDEO[m.v]) : esc(m.n.replace(/ · \S+ (interpolar|escalar)$/, "")));
+  const ops = (lista, def) => lista.map(([v, t]) => `<option value="${esc(v)}" ${v === def ? "selected" : ""}>${t}</option>`).join("");
+  let h = "";
+  if (p.campos.includes("tomas")) h += `<div class="aj"><span>${etqVersiones}</span><span class="aj-num"><button type="button" data-mas="-1" aria-label="Una menos">−</button><input name="n" type="number" min="1" max="8" value="${n}" required aria-label="${etqVersiones}"><button type="button" data-mas="1" aria-label="Una más">+</button></span></div>`;
+  if (p.campos.includes("formato")) {
+    const fs = Object.keys(CFG.formatos).filter((f) => f !== CFG.formato_por_defecto);
+    h += `<label class="aj"><span>Calidad</span><select name="formato">${ops(fs.map((f) => [f, `${f === "estandar" ? "Estándar" : f[0].toUpperCase() + f.slice(1)} · ${esc(FORMATOS_AYUDA[f]?.[1] || "")}`]), mio.formato || CFG.formato_mejora)}</select></label>`;
+  }
+  if (elegibles.length) {
+    const campo = elegibles[0].campo, def = mio[campo] ?? (campo === "modelo" ? CFG.modelo_video : campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : elegibles[0].v);
+    h += `<label class="aj aj-${campo}"><span>${campo === "escalador" ? "Escalador" : "Modelo"}${ayModelo(elegibles)}</span><select name="${campo}">${ops(elegibles.map((m) => [m.v, limpio(m)]), def)}</select></label>`;
+  } else if (ms.length) h += `<div class="aj"><span>Modelo</span><span class="aj-fijo">${limpio(ms[0]).replace(/ \(.*\)$/, "")}${ayModelo([ms[0]])}</span></div>`;
+  h += `<label class="aj"><span>Máquina</span>${maqSel(CFG.perfiles.includes(r.perfil) ? r.perfil : CFG.perfil_por_defecto)}</label>`;
+  return `<div class="ajustes">${h}</div>`;
+}
+
+/* orden de un formulario de generar. Sin elementos: la etapa entera. Las versiones que se piden son siempre de más:
+   donde la orden cuenta el total (imágenes, música, voces) se suman a las que ya hay. */
+function argvGenerar(f) {
+  const etapa = f.dataset.etapa, v = new FormData(f), n = +v.get("n") || 1, conVersiones = PASO[etapa].campos.includes("tomas");
+  const quienes = f.dataset.modo === "sel" ? [...GEN.sel] : f.dataset.modo === "uno" ? [f.dataset.filtro] : [];
+  const argv = conEstilo(["run", "--proyecto", datos.slug, "--etapa", etapa]), hay = quienes.map((q) => versionesDe(etapa, q)), repite = hay.some((x) => x > 0);
+  if (quienes.length && etapa !== "musica") argv.push("--planos", quienes.join(","));
+  if (conVersiones) {
+    const igual = etapa !== "video" && hay.every((x) => x === hay[0]);
+    argv.push("--tomas", String(igual ? (hay[0] || 0) + n : n));
+    if (repite && !igual) argv.push("--nueva-toma");
+  } else if (etapa === "voz" && repite) argv.push("--nueva-toma");
+  for (const k of ["modelo", "motor", "formato", "escalador", "perfil"]) if (v.get(k) && !(k === "escalador" && v.get("formato") !== "final")) argv.push(OPCION[k], v.get(k));
+  return argv;
+}
+
+/* al cambiar algo: cuántas cosas van a salir, si la máquina está encendida y la orden equivalente (en el botón) */
+function verGenerar(f) {
+  const etapa = f.dataset.etapa, n = +f.n?.value || 1, b = f.querySelector("[type=submit]"), m = INFRA.find((x) => x.nombre === f.perfil.value), av = f.querySelector(".aviso-maq");
+  {
+    const modo = f.dataset.modo, todos = marcables(etapa), quienes = modo === "sel" ? [...GEN.sel] : modo === "uno" ? [f.dataset.filtro] : todos.length ? todos : [""];
+    const total = n * quienes.reduce((s, q) => s + archivosDe(etapa, q), 0);
+    if (modo === "todo") f.querySelector(".ar-dib").innerHTML = dibujoTodo(etapa, quienes, n);
+    const ic = icono(etapa === "acabado" ? "acabado" : "generar");
+    b.innerHTML = `${ic}${etapa === "acabado" ? "Mejorar" : "Generar"} ${modo === "todo" && quienes.length > 1 ? "todo: " : ""}${cuenta(total, QUE_SALE[etapa] || ["imagen", "imágenes"])}`;
+    if (modo === "sel" && !quienes.length) b.innerHTML = ic + (etapa === "acabado" ? "Mejorar" : "Generar");
+  }
+  if (!datos.trabajo) b.title = "orq " + argvGenerar(f).join(" ");
+  const esc_ = f.querySelector(".aj-escalador");
+  if (esc_) esc_.hidden = f.formato?.value !== "final";
+  av.hidden = !m || m.estado === "encendida";
+  av.innerHTML = av.hidden ? "" : `${esc(m.nombre)} está apagada. <a href="#/servidores">Encenderla</a>`;
+}
+
+/* lo que va a salir, dibujado: un montoncito de marcos por elemento, con tantos como versiones */
+function dibujoTodo(etapa, quienes, n) {
+  const max = 8, forma = FORMA[etapa] || "ancho", capas = Math.min(4, n);
+  return quienes.slice(0, max).map((q, i) => `<span class="di-monton ${forma}" style="--n:${capas}">${Array.from({ length: capas }, (_, k) => `<i style="--k:${k}">${k === 0 ? i + 1 : ""}</i>`).join("")}</span>`).join("")
+    + (quienes.length > max ? `<span class="di-mas">+${quienes.length - max}</span>` : "");
+}
+
+/* cabecera de una etapa: vacía, un botón que lo genera todo; a medias, lo que falta */
+function lanzadorEtapa(p, hay, ayuda, ndesc = 0) {
+  const e = progresoDe(p.etapa), previo = previoDe(p.etapa), faltan = hay && !previo ? marcables(p.etapa).filter((q) => !versionesDe(p.etapa, q)) : [];
+  const [varios, uno, frase] = ARRANQUE[p.etapa], muchos = marcables(p.etapa).length > 1;
+  let cab = "";
+  if (previo) {
+    cab = `<div class="arranque"><p>Antes hay que completar <b>${esc(previo.nombre)}</b> (${previo.listos} de ${previo.total}).</p>
+      <a class="boton" href="#/p/${encodeURIComponent(datos.slug)}/${previo.pestaña}.${previo.etapa}">Ir a ${esc(previo.nombre)}</a></div>`;
+  } else if (!hay) {
+    cab = `<form class="arranque gen" data-etapa="${p.etapa}" data-modo="todo">
+      <div class="ar-txt"><h3>${esc(muchos ? varios : uno)}</h3><p>${esc(frase)}</p></div><div class="ar-dib" aria-hidden="true"></div>
+      <div class="ar-acc"><button type="submit" ${bloqueado()}></button>${ajustesHTML(p.etapa, TOMAS_DEF()[p.etapa] || 1, muchos ? "Versiones de cada uno" : "Versiones")}</div>${avisoMaq}
+      ${muchos ? `<p class="ar-pista">¿Solo algunos? <button type="button" data-elegir-cuales ${bloqueado()}>Elegir cuáles</button></p>` : ""}</form>`;
+  } else if (faltan.length && e?.aplica) {
+    cab = `<div class="arranque corta"><p>${faltan.length === 1 ? "Falta" : "Faltan"} <b>${faltan.length}</b> de ${marcables(p.etapa).length}.</p><button type="button" data-marcar-faltan="${esc(faltan.join(","))}" data-etapa="${p.etapa}" ${bloqueado()}>${icono("generar")}Generar lo que falta</button></div>`;
+  }
+  // la segunda etapa de la pestaña (vistas, fotogramas finales): lo que le falta, si la primera ya está
+  const seg = JUNTAS[p.pestaña], quedan = !cab && seg && seMarca(seg) ? marcables(seg).filter((q) => !versionesDe(seg, q)) : [];
+  if (quedan.length) cab = `<div class="arranque corta"><p>${seg === "vistas" ? `Faltan las vistas de <b>${quedan.length}</b> ${quedan.length === 1 ? "personaje" : "personajes"}.` : `${quedan.length === 1 ? "Falta" : "Faltan"} <b>${quedan.length}</b> ${quedan.length === 1 ? "fotograma final" : "fotogramas finales"}.`}</p>
+      <button type="button" data-marcar-faltan="${esc(quedan.join(","))}" data-etapa="${seg}" ${bloqueado()}>${icono("generar")}Generar lo que falta</button></div>`;
+  const mandos = seMarca(p.etapa) || ndesc ? `<div class="mandos">
+    ${ndesc && !GEN.modo ? `<button type="button" class="conmutador menor" role="switch" aria-checked="${!!prefs.descartadas}" data-ver-desc title="Enseñar también las versiones que has descartado">Ver descartadas <small>${ndesc}</small><i aria-hidden="true"></i></button>` : ""}
+    ${seMarca(p.etapa) ? `<button type="button" class="conmutador" role="switch" aria-checked="${GEN.modo}" data-modo-varios ${bloqueado()}>Generar varios<i aria-hidden="true"></i></button>` : ""}</div>` : "";
+  return `${cab ? `<div class="etapa-cab">${cab}</div>` : ""}${mandos}<div class="herr">${ayuda}</div>`;
+}
+
+/* elementos de una etapa que se pueden pedir por separado */
+function marcables(etapa) {
+  const g = datos.guion, planos = planosDe();
+  if (etapa === "referencias") return [...g.personajes, ...g.localizaciones].map((x) => x.id);
+  if (etapa === "vistas") return g.personajes.filter((x) => x.tipo !== "objeto").map((x) => x.id);
+  if (etapa === "voz_diseno") return g.con_voz === false ? [] : hablantesDe().map(([id]) => id);
+  if (etapa === "musica") return [];
+  return planos.filter((p) => ({ keyframes_fin: conFin(p), voz: g.con_voz !== false && (p.narracion || p.dialogo), keyframes: true }[etapa] ?? p.modo_video !== "estatico")).map((p) => p.id);
+}
+const seMarca = (etapa) => { const previo = previoDe(etapa); return !(previo && !previo.listos) && marcables(etapa).length > 1; };
+const casillaSel = (etapa, filtro, nombre) => (GEN.modo && GEN.etapa === etapa && seMarca(etapa) && marcables(etapa).includes(filtro) ? `<input type="checkbox" class="sel" data-sel="${esc(filtro)}" aria-label="Marcar ${esc(nombre || filtro)}" ${GEN.sel.has(filtro) ? "checked" : ""} ${bloqueado()}>` : "");
+/* en la cabecera de una escena o grupo: marca todo lo suyo */
+const casillaGrupo = (etapa, todos) => {
+  const ids = GEN.modo && seMarca(GEN.etapa) ? marcables(GEN.etapa).filter((i) => todos.includes(i)) : [];
+  return ids.length > 1 ? `<label class="sel-todo"><input type="checkbox" class="sel" data-sel-grupo="${esc(ids.join(","))}" ${bloqueado()}>Marcar todo</label>` : "";
+};
+
+/* en las pestañas con dos etapas, cuál de las dos se genera */
+function queGenerarHTML(etapa) {
+  const otra = JUNTAS[vista.pestaña], ops = otra ? [PASOS.find((p) => p.pestaña === vista.pestaña).etapa, otra].filter(seMarca) : [];
+  return ops.length > 1 ? `<label class="aj"><span>Qué</span><select data-gen-etapa>${ops.map((e) => `<option value="${e}" ${e === etapa ? "selected" : ""}>${esc(PASO[e].nombre)}</option>`).join("")}</select></label>` : "";
+}
+
+/* barra de «Generar varios»: abajo, siempre a la vista mientras se elige */
+const barraGenHTML = (etapa) => (GEN.modo && seMarca(etapa) ? `<form class="barra-gen gen" data-etapa="${etapa}" data-modo="sel" aria-label="Generar varios">
+    <div class="bg-que"><b></b></div>${queGenerarHTML(etapa)}${ajustesHTML(etapa, 1, "Versiones de cada uno")}
+    <button type="submit" class="pral" ${bloqueado()}>Generar</button>${avisoMaq}</form>` : "");
+
+function pintarSel() {
+  const barra = $("#contenido .barra-gen");
+  if (!barra) return;
+  document.querySelectorAll("#contenido [data-sel]").forEach((x) => { x.checked = GEN.sel.has(x.dataset.sel); });
+  document.querySelectorAll("#contenido [data-sel-grupo]").forEach((x) => {
+    const ids = x.dataset.selGrupo.split(","), n = ids.filter((i) => GEN.sel.has(i)).length;
+    x.checked = n === ids.length;
+    x.indeterminate = n > 0 && n < ids.length;
+  });
+  barra.querySelector(".bg-que b").textContent = GEN.sel.size ? cuenta(GEN.sel.size, SUJETO[barra.dataset.etapa] || ["plano", "planos"]) : "Marca los que quieras";
+  verGenerar(barra);
+  barra.querySelector("[type=submit]").disabled = !GEN.sel.size;
+}
+
+/* entrar o salir de «Generar varios»: salen las casillas y la barra, y se esconde lo que es de un solo elemento */
+function modoVarios(si, marcados = [], etapa = "") {
+  Object.assign(GEN, { modo: si, sel: new Set(marcados), abierta: null, etapa });
+  if (marcados.length) {  // que lo marcado se vea: si es todo de una escena, esa; si no, la película entera
+    const de = (datos.guion?.escenas || []).filter((e) => e.planos.some((p) => marcados.includes(p.id)));
+    prefs.escena = de.length === 1 ? de[0].id : "";
+  }
+  const y = scrollY;
+  pintarEtapas($("#contenido"));
+  scrollTo(0, y);
+  $("#contenido [data-modo-varios]")?.focus({ preventScroll: true });
+}
+/* eligiendo, toda la fila marca (también la imagen, que si no se abriría en grande) */
+document.addEventListener("click", (ev) => {
+  const fila = GEN.modo && ev.target.closest?.("#contenido .item");
+  if (!fila || ev.target.closest("label, button, a, audio, input")) return;
+  const x = fila.querySelector("[data-sel]");
+  if (x) { ev.stopPropagation(); x.click(); }
+}, true);
+
+document.addEventListener("change", (ev) => {
+  const x = ev.target;
+  if ("genEtapa" in (x.dataset || {})) return modoVarios(true, [], x.value);
+  if (x.dataset?.sel) GEN.sel[x.checked ? "add" : "delete"](x.dataset.sel);
+  else if (x.dataset?.selGrupo) x.dataset.selGrupo.split(",").forEach((i) => GEN.sel[x.checked ? "add" : "delete"](i));
+  else { const f = x.closest?.("form.gen"); if (f) verGenerar(f); return; }
+  // en el orden del guion, no en el que se han marcado
+  const orden = marcables($("#contenido .barra-gen").dataset.etapa);
+  GEN.sel = new Set(orden.filter((i) => GEN.sel.has(i)));
+  pintarSel();
+});
+document.addEventListener("input", (ev) => { const f = ev.target.closest?.("form.gen"); if (f) verGenerar(f); });
+document.addEventListener("click", (ev) => {
+  const mas = ev.target.closest("[data-mas]"), faltan = ev.target.closest("[data-marcar-faltan]"), otra = ev.target.closest("[data-otra]");
+  if (mas) {
+    const f = mas.closest("form");
+    f.n.value = Math.min(8, Math.max(1, (+f.n.value || 1) + +mas.dataset.mas));
+    verGenerar(f);
+  } else if (faltan) modoVarios(true, faltan.dataset.marcarFaltan.split(","), faltan.dataset.etapa);
+  else if (ev.target.closest("[data-modo-varios]")) modoVarios(!GEN.modo);
+  else if (ev.target.closest("[data-elegir-cuales]")) modoVarios(true);
+  else if (otra || ev.target.closest("[data-cerrar-otra]")) abrirOtra(otra?.dataset.otra || null);
+});
+document.addEventListener("keydown", (ev) => { if (ev.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  if (GEN.abierta && ev.target.closest(".otra-form")) abrirOtra(null);
+  else if (GEN.modo && $("#contenido .barra-gen")) modoVarios(false);
+});
+document.addEventListener("submit", async (ev) => {
+  const f = ev.target.closest("form.gen");
+  if (!f) return;
+  ev.preventDefault();
+  const m = INFRA.find((x) => x.nombre === f.perfil.value);
+  if (m && m.estado !== "encendida") return avisar(`${m.nombre} está apagada: enciéndela en Servidores o elige otra máquina.`, true);
+  if (f.dataset.modo === "sel" && !GEN.sel.size) return;  // sin nada marcado la orden sería la etapa entera
+  const etapa = f.dataset.etapa, r = recordado(), argv = argvGenerar(f), b = f.querySelector("[type=submit]");
+  r.perfil = f.perfil.value;
+  r[etapa] = Object.fromEntries(["modelo", "motor", "formato", "escalador"].filter((k) => f[k]).map((k) => [k, f[k].value]));
+  localStorage.setItem("orq.generar", JSON.stringify(r));
+  b.disabled = true;
+  const antes = { modo: GEN.modo, sel: GEN.sel, abierta: GEN.abierta };
+  Object.assign(GEN, { modo: false, sel: new Set(), abierta: null });
+  if (!(await lanzar(argv))) { Object.assign(GEN, antes); b.disabled = false; }  // no se ha podido lanzar: todo como estaba
+});
+
+/* «Otra versión»: la casilla se abre en el sitio con sus ajustes */
+function abrirOtra(cual) {
+  const vieja = GEN.abierta;
+  GEN.abierta = cual;
+  for (const x of [vieja, cual]) {
+    const el = x && document.querySelector(`#contenido [data-hueco="${CSS.escape(x)}"]`);
+    if (el) el.innerHTML = huecoOtra(...x.split("|"), el.dataset.clave);
+  }
+  const f = $("#contenido .otra-form");
+  if (cual && f) { verGenerar(f); f.querySelector("[type=submit]").focus(); }
+  else if (vieja) document.querySelector(`#contenido [data-otra="${CSS.escape(vieja)}"]`)?.focus();
+}
+
+/* ¿el trabajo en curso está generando este elemento? */
+function generandose(etapa, filtro) {
+  const t = datos.trabajo;
+  if (!t || (/ --etapa (\S+)/.exec(t.orden)?.[1] || t.etapa) !== etapa || (t.estilo && t.estilo !== datos.estilo?.id)) return false;
+  const pl = / --planos (\S+)/.exec(t.orden)?.[1].split(",");
+  return !pl || pl.includes(filtro) || pl.some((x) => filtro.startsWith(x + "_"));
+}
+
+/* ---- lo que falta: un marco con la forma de lo que saldrá y lo que ya se sabe de ello (lugar, fotograma de partida, frase) */
+const FORMA = { referencias: "ancho", vistas: "alto", musica: "sonido", voz_diseno: "sonido", voz: "sonido" };
+const ONDA = `<svg class="fa-onda" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path d="${[6, 12, 22, 14, 30, 18, 9, 24, 34, 20, 12, 28, 16, 8, 20, 32, 24, 12, 18, 26, 10, 16, 8, 5].map((h, i) => `M${8 + i * 8} ${20 - h / 2}v${h}`).join("")}"/></svg>`;
+function faltaHTML(etapa, filtro, clave, corto = false) {
+  const p = planosDe().find((x) => x.id === filtro), g = datos.guion, foto = (c) => { const t = elegidaDe(c); return t ? `<img src="${urlMini(datos.slug, t.archivo, 480)}" alt="">` : ""; };
+  const marco = (forma, fondo, ic, txt) => `<div class="fa-marco ${forma} ${fondo ? "con-fondo" : ""}">${fondo}<span class="fa-txt">${icono(ic)}${txt ? `<b>${esc(txt)}</b>` : ""}</span></div>`;
+  switch (etapa) {
+    case "referencias": return clave.startsWith("loc/") ? marco("ancho", "", "fotogramas", "") : marco("alto", "", "referencias", "");
+    case "vistas": return marco("alto", foto(`ref/${filtro}/frente`), "referencias", "");
+    case "keyframes": return marco("ancho", foto(`loc/${p?.escena.localizacion}`), "fotogramas", corto ? "" : p?.encuadre);
+    case "keyframes_fin": return marco("ancho", foto(`kf/${filtro}`), "fotogramas", corto ? "" : "Así empieza");
+    case "video": return marco("ancho", foto(`kf/${filtro}`), "video", corto ? "" : p && `${p.duracion_s} s · ${p.camara || "cámara fija"}`);
+    case "acabado": return marco("ancho", foto(`vid/${filtro}`), "acabado", "");
+    case "voz": { const d = clave.startsWith("dlg/") ? p?.dialogo?.texto : p?.narracion; return `<div class="fa-marco sonido">${d ? `<p class="cita">“${esc(d)}”</p>` : ""}${ONDA}</div>`; }
+    case "musica": case "voz_diseno": return `<div class="fa-marco sonido">${ONDA}</div>`;
+  }
+  return "";
+}
+
+/* final de la fila de un elemento: si aún no tiene nada, su hueco con «Generar»; si ya tiene, «Otra versión» */
+function otraHTML(etapa, filtro, clave = "", cls = "") {
+  return `<div class="hueco-otra ${cls}" data-hueco="${esc(etapa)}|${esc(filtro)}" data-clave="${esc(clave)}">${huecoOtra(etapa, filtro, clave)}</div>`;
+}
+function huecoOtra(etapa, filtro, clave = "") {
+  const id = `${etapa}|${filtro}`, it = clave && itemDe(clave), n = clave ? (it ? activas(it) : 0) : versionesDe(etapa, filtro);
+  const previo = previoDe(etapa), puede = !(previo && !previo.listos), haciendo = generandose(etapa, filtro);
+  if (GEN.abierta === id && !datos.trabajo) return `<form class="otra-form gen" data-etapa="${esc(etapa)}" data-modo="uno" data-filtro="${esc(filtro)}">
+    <div class="of-cab"><b>${etapa === "acabado" ? "Mejorar clip" : n ? (etapa === "voz" ? "Otra lectura" : "Otra versión") : "Generar"}</b><button type="button" data-cerrar-otra aria-label="Cerrar">×</button></div>
+    ${ajustesHTML(etapa, 1, "Cuántas")}<button type="submit" class="pral">Generar</button>${avisoMaq}</form>`;
+  if (clave && !n) {
+    // si la etapa está vacía y solo tiene esto, ya se lanza desde arriba; las vistas, desde el nombre del personaje
+    const boton = puede && !GEN.modo && etapa !== "vistas" && (marcables(etapa).length > 1 || etapa === "keyframes_fin" || datos.items.some((i) => i.etapa === etapa));
+    return `<div class="falta ${haciendo ? "haciendo" : ""}">${faltaHTML(etapa, filtro, clave)}<div class="fa-pie"><span ${haciendo ? 'role="status"' : ""}>${haciendo ? "Generando…" : etapa === "acabado" ? "Sin mejorar" : "Sin generar"}</span>
+      ${boton && !haciendo ? `<button type="button" class="mini" data-otra="${esc(id)}" ${bloqueado()}>${icono(etapa === "acabado" ? "acabado" : "generar")}${etapa === "acabado" ? "Mejorar" : "Generar"}</button>` : ""}</div></div>`;
+  }
+  if (haciendo) return '<span class="otra generando" role="status">Generando…</span>';
+  if (!puede || GEN.modo) return "";
+  return `<button type="button" class="otra" data-otra="${esc(id)}" ${bloqueado()}><span aria-hidden="true">＋</span>${n ? (etapa === "voz" ? "Otra lectura" : "Otra versión") : "Generar"}</button>`;
+}
+const activas = (it) => it.tomas.filter((t) => t.estado !== "descartada").length;
+const filtroDe = (it) => (it.etapa === "musica" ? "" : it.clave.split("/")[1]);
 
 function activarForms(c) {
   c.querySelectorAll("form.lanzar").forEach((f) => {
@@ -434,13 +782,10 @@ function activarForms(c) {
       const av = f.querySelector(".aviso-maq");
       if (av && f.perfil) {
         const m = INFRA.find((x) => x.nombre === f.perfil.value);
-        av.innerHTML = m && m.estado !== "encendida" ? `⚠ no está lista: <a href="#/servidores">enciéndela</a>` : "";
+        av.hidden = !m || m.estado === "encendida";
+        av.innerHTML = av.hidden ? "" : `${esc(m.nombre)} está apagada. <a href="#/servidores">Encenderla en Servidores</a>`;
       }
     };
-    // «escena entera» marca (y bloquea) sus planos: solo se envía la escena
-    f.querySelectorAll("[data-escena-todo]").forEach((e) => e.addEventListener("change", () => {
-      f.querySelectorAll(`[data-de-escena="${e.dataset.escenaTodo}"]`).forEach((x) => { x.checked = e.checked; x.disabled = e.checked; });
-    }));
     f.addEventListener("input", ver);
     f.addEventListener("change", ver);
     f.addEventListener("submit", (ev) => { ev.preventDefault(); lanzar(argvDe(f)); });
@@ -448,30 +793,15 @@ function activarForms(c) {
   });
 }
 
-/* fichas de los modelos de una etapa, siempre a la vista; las que se pueden elegir son el selector del formulario */
-function fichaModelo(m, def, hayEleccion) {
-  const elegible = !!m.campo, porDefecto = elegible ? m.v === def : m.def;
-  const marca = elegible ? (porDefecto ? '<span class="m-def">★ por defecto</span>' : "")
-    : `<span class="m-siempre">${hayEleccion ? "siempre" : "el único"}</span>`;
-  const cuerpo = `<div class="m-cab"><b>${esc(m.n)}</b>${marca}</div>
-    ${m.de ? `<div class="suave pequeño">${esc(m.de)}</div>` : ""}
-    <div class="fila chips">${chip("💾 " + m.tam)}${chip("⏱ " + m.t)}</div>
-    <div class="pequeño m-uso">${esc(m.uso)}</div>`;
-  return elegible
-    ? `<label class="modelo op" title="Usar ${esc(m.n)}"><input type="radio" name="${m.campo}" value="${esc(m.v)}" ${porDefecto ? "checked" : ""}><span class="m-check">✔</span>${cuerpo}</label>`
-    : hayEleccion ? `<div class="modelo fijo">${cuerpo}</div>`
-    : `<div class="modelo op unico" title="Es el único modelo para este paso"><span class="m-check">✔</span>${cuerpo}</div>`;  // como una elegida
-}
-
-function modelosCampo(etapa, titulo = "🧠 Modelo") {
-  const ms = MODELOS[etapa] || [];
+/* modelos de una etapa: los que se pueden elegir, como opciones; los fijos, solo su nombre. La ficha técnica, en el «?» */
+function modelosCampo(etapa, titulo = "Modelo") {
+  const ms = MODELOS[etapa] || [], elegibles = ms.filter((m) => m.campo), fijos = ms.filter((m) => !m.campo);
   if (!ms.length) return "";
-  const campo = ms.find((m) => m.campo)?.campo;
-  const def = campo === "modelo" ? CFG.modelo_video : campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : "";
-  const varios = ms.filter((m) => m.campo).length > 1;
-  return `<div class="campo ancho modelos-campo"><span class="etq">${titulo}${varios ? ' <span class="suave">· pulsa una ficha para cambiarlo</span>' : ""}</span>
-    <div class="modelos-rejilla">${ms.map((m) => fichaModelo(m, def, varios)).join("")}</div>
-    <small>⏱ medidos en aurora (H100) con el modelo ya cargado; la primera vez se suma la carga.</small></div>`;
+  const def = elegibles[0]?.campo === "modelo" ? CFG.modelo_video : elegibles[0]?.campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : "";
+  const nombre = (m) => esc(m.n.replace(/ · \S+ (interpolar|escalar)$/, " · $1"));
+  return filaCampo(titulo, `<div class="mo-lista">${elegibles.map((m) => `<label class="mo-op"><input type="radio" name="${m.campo}" value="${esc(m.v)}" ${m.v === def ? "checked" : ""}>
+      <span><b>${nombre(m)}</b>${ayModelo([m])}<small>${esc(m.t)}</small></span></label>`).join("")}
+    ${fijos.map((m) => `<span class="mo-fijo">${elegibles.length ? "Además: " : ""}${nombre(m)}${ayModelo([m])}</span>`).join("")}</div>`);
 }
 
 // ----------------------------------------------------------- pestañas de etapa
@@ -479,132 +809,188 @@ function modelosCampo(etapa, titulo = "🧠 Modelo") {
 function pintarEtapas(c) {
   const pasos = PASOS.filter((p) => p.pestaña === vista.pestaña && p.campos);
   const etapas = pasos.map((p) => p.etapa);
+  const junta = JUNTAS[vista.pestaña], p = junta ? pasos[0] : pasos.find((x) => x.etapa === vista.sub) || pasos[0], de = `${datos.slug}|${datos.estilo?.id}|${p.etapa}`;
+  if (GEN.de !== de) Object.assign(GEN, { de, modo: false, sel: new Set(), abierta: null, etapa: "" });  // lo marcado es de esta etapa y esta variante
+  if (!GEN.modo || !GEN.etapa) GEN.etapa = p.etapa;
   const items = datos.items.filter((i) => etapas.includes(i.etapa));
   const usados = new Set();
-  const resultados = Object.fromEntries(pasos.map((p) => [p.etapa, resultadosHTML(p.etapa, items.filter((i) => i.etapa === p.etapa), usados)]));
-  const p = pasos.find((x) => x.etapa === vista.sub) || pasos[0];
+  const resultados = Object.fromEntries((junta ? [p] : pasos).map((x) => [x.etapa, resultadosHTML(x.etapa, items.filter((i) => junta || i.etapa === x.etapa), usados)]));
   const its = items.filter((i) => i.etapa === p.etapa);
-  const ndesc = its.reduce((n, i) => n + i.tomas.filter(descartadaVisible).length, 0);
+  const ndesc = (junta ? items : its).reduce((n, i) => n + i.tomas.filter(descartadaVisible).length, 0);
   let cuerpo;
   if (p.opcional && !datos.esperados?.[p.etapa] && !its.length) {
-    cuerpo = `<section class="banda info pequeño">${p.icono} <b>${esc(p.nombre)}</b>: ningún plano del guion lo usa. Para que un plano
+    cuerpo = `<section class="banda info pequeño"><b>${esc(p.nombre)}</b>: ningún plano del guion lo usa. Para que un plano
       acabe en una imagen concreta, ponle <code>"modo_video": "flf2v"</code> y describe el final en <code>"prompt_fotograma_fin"</code>
       (pestaña Guion).</section>`;
   } else {
-    const avisoVoz = p.etapa === "voz" && !elegidaDe("voz/narrador")
-      ? '<div class="banda aviso pequeño">⚠ Antes hay que diseñar la voz del narrador (subpestaña Diseño de voz) y elegirla: la narración la clona.</div>' : "";
-    const tabla = p.etapa === "acabado" ? `<section class="info-formatos"><h3>Formatos de acabado</h3>${tablaFormatos()}</section>` : "";
-    const form = formLanzar(p.nombre, p.icono, conEstilo(["run", "--proyecto", datos.slug, "--etapa", p.etapa]), p.campos, "▶ Lanzar", p, avisoVoz);
-    const resto = items.filter((i) => !usados.has(i.clave)).map((i) => [i, i.clave]);
-    cuerpo = `${tabla}<section class="paso-bloque" style="--c:${GRUPOS.find((g) => g.id === p.grupo).color}">
-      <div class="lanzador">${form}</div>
-      <div class="resultados"><div class="resultados-cab"><span class="rc-tit">Resultados · ${esc(p.nombre)}</span>
-        <span class="res-herr">${LEYENDA}<label class="check pequeño"><input type="checkbox" id="ver-desc" ${prefs.descartadas ? "checked" : ""}> mostrar descartadas (${ndesc})</label></span></div>
-      ${resultados[p.etapa] || '<p class="vacio pequeño">Aún no hay nada: lánzalo arriba.</p>'}
-      ${resto.length && p === pasos[pasos.length - 1] ? bloque("Otros", "", resto) : ""}</div></section>`;
+    const resto = items.filter((i) => !usados.has(i.clave)).map((i) => [i, esc(i.clave)]);
+    cuerpo = `<section class="paso-bloque ${GEN.modo ? "eligiendo" : ""}">${lanzadorEtapa(p, its.length > 0, ayudaHTML(INTRO[vista.pestaña] + (p.etapa === "acabado" ? tablaCalidades() : "")), ndesc)}
+      <div class="resultados ${its.length ? "" : "vacios"}">${selectorEscenas(p.etapa)}${resultados[p.etapa]}
+      ${resto.length && (junta || p === pasos[pasos.length - 1]) ? bloque("Otros", "", resto) : ""}${siguienteEscena(p.etapa)}</div>${barraGenHTML(GEN.etapa)}</section>`;
   }
-  c.innerHTML = `<div class="intro">${INTRO[vista.pestaña] || ""}</div>${cuerpo}`;
-  activarForms(c);
-  $("#ver-desc")?.addEventListener("change", (e) => { prefs.descartadas = e.target.checked; pintarProyecto(); });
+  c.innerHTML = cuerpo;
+  c.querySelectorAll("form.gen:not(.barra-gen)").forEach(verGenerar);
+  pintarSel();
+  $("#contenido [data-ver-desc]")?.addEventListener("click", () => {
+    prefs.descartadas = !prefs.descartadas;
+    const y = scrollY;
+    pintarEtapas(c);
+    scrollTo(0, y);
+    $("#contenido [data-ver-desc]")?.focus({ preventScroll: true });
+  });
 }
 
-function tablaFormatos() {
-  const def = CFG.formato_por_defecto, gen = CFG.formatos[def];
-  return `<table class="formatos"><tr><th>Formato</th><th>Calidad</th><th>↔ Interpola a 24 fps</th><th>🔍 Escala a</th><th>🎬 Montaje a</th><th></th></tr>
-    ${Object.entries(CFG.formatos).map(([n, f]) => { const [ic, cal, ay] = FORMATOS_AYUDA[n] || ["", "", ""];
-      return `<tr class="${n === def ? "actual" : ""}"><td><span class="fmt-ic">${ic}</span> <b>${n}</b>${n === def ? " <span class='suave pequeño'>(así se genera)</span>" : ""}</td>
-      <td>${esc(cal)}</td><td>${f.interpolar ? "✔" : "—"}</td><td>${f.escalar_a ? f.escalar_a.join("×") : "—"}</td><td>${(f.escalar_a || f.video).join("×")}</td>
-      <td class="suave">${esc(ay)}</td></tr>`; }).join("")}</table>
-    <p class="suave pequeño">Los fotogramas (${gen.keyframe.join("×")}) y el vídeo (${gen.video.join("×")}) se generan siempre en ${esc(def)}, que es rápido.
-      Aquí el formato decide cómo se mejoran los clips elegidos: estándar los interpola a 24 fps y final, además, los escala a 1080p.</p>`;
+/* las tres calidades, dentro de «Cómo funciona» de Acabado. Los clips se generan siempre en el formato por defecto;
+   tiempos por clip de unos 8 s, los mismos con los que calcula el corto automático (orq/corto.py) */
+const CALIDADES = {
+  borrador: ["Borrador", "ninguno", "Ver pronto el corto entero"],
+  estandar: ["Estándar", "≈10 s", "Movimiento fluido sin esperar mucho"],
+  final: ["Final", "de 2,5 a 4 min", "La versión para enseñar"],
+};
+function tablaCalidades() {
+  const tam = (x) => x.join(" × "), gen = CFG.formatos[CFG.formato_por_defecto], dato = (a, b, si) => `<td><b class="${si ? "si" : ""}">${a}</b><small>${b}</small></td>`;
+  const filas = Object.entries(CFG.formatos).map(([id, f], i) => { const [nombre, tiempo, para] = CALIDADES[id] || [id, "", ""];
+    return `<tr><th scope="row"><b>${esc(nombre)}</b><span class="nivel" title="Calidad: ${i + 1} de 3">${[0, 1, 2].map((k) => `<i class="${k <= i ? "si" : ""}"></i>`).join("")}</span></th>
+      ${f.interpolar ? dato("24 fps", "interpolado", true) : dato("16 fps", "sin interpolar")}${f.escalar_a ? dato(`${f.escalar_a[1]}p`, "escalado", true) : dato(`${gen.video[1]}p`, "sin escalar")}
+      ${dato(tam(f.escalar_a || f.video), f.interpolar && !f.escalar_a ? "ampliado, sin más detalle" : "24 fps")}${dato(tiempo, f.interpolar || f.escalar_a ? "por clip" : "")}<td>${para}</td></tr>`; }).join("");
+  return `<div class="calidades"><table><thead><tr><th>Calidad</th><th>${icono("corto")}Movimiento</th><th>${icono("buscar")}Nitidez</th><th>${icono("pantalla")}Corto montado</th><th>${icono("trabajos")}Tiempo extra</th><th>${icono("hecho")}Para qué</th></tr></thead><tbody>${filas}</tbody></table>
+    <p>Son los datos de los clips de Wan 2.2. Los de LTX-2.5 ya se generan a 24 fps y no necesitan interpolarse. Al montar, el corto sale siempre a 24 fps.</p></div>`;
 }
 
 /* resultados de una etapa: por personaje, por escena (tira de película), etc.; marca en `usados` lo que pinta */
 function resultadosHTML(etapa, items, usados) {
-  const coger = (clave) => { const it = items.find((i) => i.clave === clave); if (it) usados.add(clave); return it; };
-  const g = datos.guion, bloques = [];
+  // los elementos que pide el guion y aún no tienen nada salen vacíos, con su botón para generarlos
+  const coger = (clave, debe = true, et = etapa) => {
+    const it = items.find((i) => i.clave === clave);
+    if (it) usados.add(clave);
+    return it || (debe ? { clave, etapa: et, tomas: [], elegida: null } : null);
+  };
+  const g = datos.guion, bloques = [], ver = escenaVista(etapa), seVe = (e) => !ver || ver === e.id;
+  const etq = (nombre, txt) => `<b>${esc(nombre)}</b><div class="suave pequeño">${esc(txt || "")}</div>`;
   if (etapa === "referencias") {
-    const pers = g.personajes.map((p) => [coger(`ref/${p.id}/frente`), p.tipo === "objeto"
-      ? `📜 <b>${esc(p.nombre)}</b><div class="suave pequeño">objeto · ${esc(p.descripcion_visual)}</div>`
-      : `🧍 <b>${esc(p.nombre)}</b><div class="suave pequeño">de frente · ${esc(p.descripcion_visual)}</div>`]).filter(([it]) => it);
-    if (pers.length) bloques.push(bloque("🧍 Personajes", "De frente, cuerpo entero, fondo neutro", pers));
-    const locs = g.localizaciones.map((l) => [coger(`loc/${l.id}`), `📍 <b>${esc(l.id)}</b><div class="suave pequeño">${esc(l.descripcion || "")}</div>`]).filter(([it]) => it);
-    if (locs.length) bloques.push(bloque("📍 Localizaciones", "Lugares vacíos, sin personajes", locs));
-  } else if (etapa === "vistas") {
-    for (const p of g.personajes) {
-      const its = [["tres_cuartos", "🔄 Tres cuartos", "se usa en los fotogramas"], ["perfil", "↪️ Perfil", "se usa en los fotogramas"]]
-        .map(([v, n, uso]) => [coger(`ref/${p.id}/${v}`), `<b>${n}</b><div class="suave pequeño">${uso}</div>`]).filter(([it]) => it);
-      if (its.length) bloques.push(bloque(`🧍 ${esc(p.nombre)}`, "", its));
-    }
-  } else if (etapa === "musica" || etapa === "voz_diseno") {
-    const its = items.map((i) => (usados.add(i.clave), [i, etapa === "musica" ? "🎵 <b>Banda sonora completa</b>"
-      : i.clave === "voz/narrador" ? `🎙️ <b>Narrador</b><div class="suave pequeño">${esc(g.narrador.voz)}</div>` : `💬 <b>${esc(i.clave.split("/")[1])}</b>`]));
-    if (its.length) bloques.push(bloque("", etapa === "musica" ? `${g.musica_global}${g.musica_tags ? ` · ${g.musica_tags}` : ""}` : "", its));
+    if (g.personajes.length) bloques.push(`<section class="bloque grupo-ref"><div class="bloque-cab">${sello("referencias")}<h3>Personajes</h3>${casillaGrupo(etapa, g.personajes.map((x) => x.id))}</div>
+      ${g.personajes.map((p) => personajeHTML(p, coger(`ref/${p.id}/frente`), p.tipo === "objeto" ? [] : [["Tres cuartos", coger(`ref/${p.id}/tres_cuartos`, true, "vistas")], ["Perfil", coger(`ref/${p.id}/perfil`, true, "vistas")]], etq(p.nombre, p.descripcion_visual))).join("")}</section>`);
+    const locs = g.localizaciones.map((l) => [coger(`loc/${l.id}`), etq(l.id, l.descripcion)]);
+    if (locs.length) bloques.push(bloque("Localizaciones", "", locs, casillaGrupo(etapa, g.localizaciones.map((x) => x.id)), "lugar"));
+  } else if (etapa === "musica") {
+    bloques.push(bloque("", "", [[coger("musica/global"), etq("Banda sonora", g.musica_global)]]));
+  } else if (etapa === "voz_diseno") {
+    if (g.con_voz !== false) bloques.push(bloque("", "", hablantesDe().map(([id, n]) => [coger(`voz/${id}`), etq(n, id === "narrador" ? g.narrador.voz : g.personajes.find((x) => x.id === id)?.voz)])));
   } else if (etapa === "acabado") {
     for (const e of g.escenas) {
-      const its = e.planos.map((p) => [p, coger(`int/${p.id}`), coger(`acab/${p.id}`)]).filter(([, a, b]) => a || b);
-      if (its.length) bloques.push(`<section class="bloque pelicula"><div class="escena-cab"><h3>🎬 Escena ${e.id}</h3><span class="pequeño">${esc(e.resumen)} · 📍 ${esc(e.localizacion)}</span></div>
-        <div class="tira">${its.map(([p, a, b]) => `<div class="item">
-          <div class="item-cab">${etiquetaPlano(p)}</div>
-          <div class="cols-acab">${columnaHTML(a, "↔ Interpolado · 24 fps")}${columnaHTML(b, "🔍 Escalado · 1080p")}</div></div>`).join("")}</div></section>`);
+      const its = e.planos.filter((p) => p.modo_video !== "estatico").map((p) => [p, coger(`int/${p.id}`, false), coger(`acab/${p.id}`, false)]);
+      if (its.length && seVe(e)) bloques.push(`<section class="${claseEscena()}">${cabEscena(e, casillaGrupo(etapa, its.map(([p]) => p.id)))}${its.map(([p, a, b]) => `<div class="item plano">
+          ${itemCab(etapa, p.id, etiquetaPlano(p))}
+          ${a || b ? `<div class="cols-acab">${columnaHTML(a, "Más fluido · 24 fps")}${columnaHTML(b, "Más resolución · 1080p")}</div>` : `<div class="tomas">${otraHTML("acabado", p.id, `acab/${p.id}`)}</div>`}</div>`).join("")}</section>`);
     }
   } else {
-    const pref = { keyframes: [["kf", ""]], keyframes_fin: [["kf_fin", "🏁 final"]], video: [["vid", ""]],
-      voz: [["nar", "🎙️ narración"], ["dlg", "💬 diálogo"]] }[etapa] || [];
     for (const e of g.escenas) {
-      const its = e.planos.flatMap((p) => pref.map(([pr, sub], k) => [coger(`${pr}/${p.id}`),
-        etapa === "keyframes_fin" ? etiquetaFin(p) : etiquetaPlano(p, sub, k > 0 && etapa === "acabado")])).filter(([it]) => it);
-      if (its.length) bloques.push(bloque(`🎬 Escena ${e.id}`, `${e.resumen} · 📍 ${e.localizacion}`, its, true));
+      const its = e.planos.flatMap((p) => ({
+        keyframes: [[coger(`kf/${p.id}`), etiquetaPlano(p), conFin(p) && coger(`kf_fin/${p.id}`, true, "keyframes_fin")]],
+        video: [[coger(`vid/${p.id}`, p.modo_video !== "estatico"), etiquetaPlano(p)]],
+        voz: [[coger(`nar/${p.id}`, g.con_voz !== false && !!p.narracion), etiquetaPlano(p)], [coger(`dlg/${p.id}`, g.con_voz !== false && !!p.dialogo), etiquetaPlano(p, "diálogo")]],
+      }[etapa] || [])).filter(([it]) => it);
+      if (its.length && seVe(e)) bloques.push(`<section class="${claseEscena()}">${cabEscena(e, casillaGrupo(etapa, [...new Set(its.map(([it]) => filtroDe(it)))]))}${its.map(([it, et, fin]) => itemHTML(it, et, fin)).join("")}</section>`);
     }
   }
   return bloques.join("");
 }
 
-function etiquetaPlano(p, sub = "", compacta = false) {
-  const cab = `<div><b>${esc(p.id)}</b>${sub ? ` · ${sub}` : ""}</div>`;
-  if (compacta) return cab;
-  return `${cab}<div class="suave pequeño">⏱ ${esc(p.duracion_s)} s · ${esc(p.encuadre || "")}</div>
-    <div class="pequeño plano-accion">${esc(p.accion || "")}</div>${p.modo_video === "estatico" ? chip("estático: sin vídeo") : ""}${conFin(p) ? chip("🏁 inicio y fin", "", "Este plano lleva además un fotograma final (bloque «Fotograma final» más abajo)") : ""}`;
+/* ---- estructura de la película: con varias escenas, cada una es un bloque y se puede mirar de una en una */
+const POR_ESCENAS = ["keyframes", "voz", "video", "acabado"];
+const variasEscenas = () => (datos.guion?.escenas.length || 0) > 1;
+const escenaVista = (etapa) => (POR_ESCENAS.includes(etapa) && variasEscenas() && datos.guion.escenas.some((e) => e.id === prefs.escena) ? prefs.escena : "");
+const claseEscena = () => `bloque ${variasEscenas() ? "escena" : ""}`;
+const segEscena = (e) => e.planos.reduce((s, p) => s + (+p.duracion_s || 0), 0);
+const numEscena = (id) => datos.guion.escenas.findIndex((e) => e.id === id) + 1;
+const numPlano = (id) => { for (const e of datos.guion.escenas) { const i = e.planos.findIndex((p) => p.id === id); if (i >= 0) return i + 1; } return ""; };
+/* icono que encabeza una escena o un grupo */
+const sello = (ic) => `<i class="sello-cab" aria-hidden="true">${icono(ic)}</i>`;
+const cabEscena = (e, extra = "") => `<div class="bloque-cab">${sello("proyectos")}<h3>Escena ${numEscena(e.id)}</h3><span>${esc(e.resumen)}</span><small class="es-meta">${e.planos.length} plano${e.planos.length === 1 ? "" : "s"} · ${segEscena(e)} s</small>${extra}</div>`;
+
+function selectorEscenas(etapa) {
+  if (!POR_ESCENAS.includes(etapa) || !variasEscenas()) return "";
+  const es = datos.guion.escenas, ver = escenaVista(etapa), piden = new Set(marcables(etapa));
+  const boton = (id, dentro) => `<button type="button" class="esc-op ${id ? "" : "toda"}" data-escena="${esc(id)}" aria-pressed="${ver === id}">${dentro}</button>`;
+  const hecho = (p) => versionesDe(etapa, p.id) && (etapa !== "keyframes" || !conFin(p) || versionesDe("keyframes_fin", p.id));
+  const tramos = (e) => `<span class="esc-tramos" aria-hidden="true">${e.planos.filter((p) => piden.has(p.id)).map((p) => `<i class="${hecho(p) ? "si" : ""}"></i>`).join("")}</span>`;
+  return `<nav class="escenas-nav" aria-label="Escenas">${boton("", `${icono("proyectos")}<b>Toda la película</b><small>${es.length} escenas · ${planosDe().length} planos</small>`)}
+    ${es.map((e, i) => { const pide = e.planos.filter((p) => piden.has(p.id)), hay = pide.filter(hecho).length;
+      return boton(e.id, `<span class="esc-foto">${e.planos.map((p) => img(`kf/${p.id}`, 200)).find(Boolean)?.replace(/ data-ver="[^"]*"/, "") || icono("fotogramas")}<em>${i + 1}</em></span>
+        <span class="esc-txt" title="${hay} de ${pide.length} planos hechos">${esc(e.resumen)}</span>${tramos(e)}`); }).join("")}</nav>`;
+}
+/* mirando una escena: al final, la anterior y la siguiente */
+function siguienteEscena(etapa) {
+  const ver = escenaVista(etapa), es = datos.guion.escenas, i = es.findIndex((e) => e.id === ver);
+  if (i < 0) return "";
+  const b = (e, n, txt) => (e ? `<button type="button" class="sec" data-escena="${esc(e.id)}">${txt.replace("#", n)}</button>` : "<span></span>");
+  return `<div class="esc-pie">${b(es[i - 1], i, "← Escena #")}${b(es[i + 1], i + 2, "Escena # →")}</div>`;
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-escena]");
+  if (!b) return;
+  const desdePie = b.closest(".esc-pie");
+  prefs.escena = b.dataset.escena;
+  const y = scrollY;
+  pintarEtapas($("#contenido"));
+  if (desdePie) $("#contenido .escenas-nav").scrollIntoView({ block: "center" });
+  else scrollTo(0, y);
+  $(`#contenido .escenas-nav [data-escena="${CSS.escape(prefs.escena)}"]`)?.focus({ preventScroll: true });
+});
+
+function etiquetaPlano(p, sub = "") {
+  return `<div class="pl-nom"><b>Plano ${numPlano(p.id)}</b>${sub ? ` · ${sub}` : ""} <code>${esc(p.id)}</code></div><div class="suave pequeño">${esc(p.duracion_s)} s · ${esc(p.encuadre || "")}</div>
+    <div class="pequeño plano-accion">${esc(p.accion || "")}</div>${p.modo_video === "estatico" ? chip("estático: sin vídeo") : ""}${conFin(p) ? chip("inicio y fin", "", "Este plano tiene una imagen para empezar y otra para acabar") : ""}`;
 }
 
 const conFin = (p) => p.modo_video === "flf2v" && !!p.prompt_fotograma_fin;
 
-/* cabecera de un fotograma final: el inicial elegido del que parte y el cambio que pide el guion */
-function etiquetaFin(p) {
-  const ini = img(`kf/${p.id}`, 160, "fin-ini");
-  return `<div><b>${esc(p.id)}</b> · 🏁 final</div>
-    <div class="fin-de">${ini ? `<div class="fin-ini-caja">${ini}<span>inicio elegido</span></div>` : '<span class="hueco pequeño">sin inicio elegido</span>'}
-      <div class="pequeño plano-accion">→ ${esc(p.prompt_fotograma_fin || "")}</div></div>`;
+function bloque(titulo, sub, its, extra = "", ic = "") {
+  const cab = titulo || sub || extra ? `<div class="bloque-cab">${ic ? sello(ic) : ""}${titulo ? `<h3>${titulo}</h3>` : ""}${sub ? `<span>${esc(sub)}</span>` : ""}${extra}</div>` : "";
+  return `<section class="bloque ${ic ? "grupo-ref" : ""}">${cab}${its.map(([it, etiqueta]) => itemHTML(it, etiqueta)).join("")}</section>`;
 }
 
-function bloque(titulo, sub, its, pelicula = false) {
-  const cab = titulo || sub ? `<div class="${pelicula ? "escena-cab" : "bloque-cab"}">${titulo ? `<h3>${titulo}</h3>` : ""}${sub ? `<span class="pequeño">${esc(sub)}</span>` : ""}</div>` : "";
-  return `<section class="bloque ${pelicula ? "pelicula" : ""}">${cab}
-    <div class="${pelicula ? "tira" : ""}">${its.map(([it, etiqueta]) => itemHTML(it, etiqueta)).join("")}</div></section>`;
-}
-
+/* solo se avisa cuando la elección no la ha hecho la persona; la elegida ya se ve marcada */
 function estadoItem(it) {
   const primera = it.tomas.find((t) => t.estado === "hecha");
-  const estado = it.elegida
-    ? chip(`⭐ t${it.elegida}${it.eleccion === "auto" ? " (auto)" : ""}`, "elegida", it.eleccion === "auto" ? "Elegida automáticamente (la primera hecha) al usarla; elige otra si prefieres" : "Elegida")
-    : primera ? chip(`sin elegir · se usará t${primera.id}`, "pendiente", "Si no eliges, se usa automáticamente la primera hecha") : chip("sin elegir", "pendiente");
-  return `<div class="item-estado">${estado}${it.rondas ? `<span class="suave pequeño">ronda ${it.rondas}</span>` : ""}</div>`;
+  const txt = it.elegida ? (it.eleccion === "auto" ? "Elegida automáticamente" : "") : primera ? `Sin elegir: se usará la ${primera.id}` : "";
+  return txt ? `<div class="item-estado" title="Si no eliges, se usa la primera hecha">${txt}</div>` : "";
 }
 
 /* las descartadas sin archivo (borradas o fallidas) no se enseñan: siguen anotadas en estado.json */
 const descartadaVisible = (t) => t.estado === "descartada" && !!t.archivo?.existe;
 
-function tomasDe(it) {
+function tomasDe(it, otra = "") {
   const visibles = it.tomas.filter((t) => t.estado !== "descartada");
   const desc = prefs.descartadas ? it.tomas.filter(descartadaVisible) : [];
-  return `<div class="tomas">${visibles.map((t) => tomaHTML(it, t)).join("") || '<span class="suave pequeño">todas descartadas: vuelve a lanzar la etapa</span>'}
-      ${desc.length ? `<div class="sep-desc">✖ descartadas</div>${desc.map((t) => tomaHTML(it, t)).join("")}` : ""}</div>`;
+  return `<div class="tomas">${visibles.map((t) => tomaHTML(it, t)).join("")}${otra}
+      ${desc.length ? `<div class="sep-desc">descartadas</div>${desc.map((t) => tomaHTML(it, t)).join("")}` : ""}</div>`;
 }
 
-function itemHTML(it, etiqueta) {
-  return `<div class="item">
-    <div class="item-cab">${etiqueta}${estadoItem(it)}<code class="pequeño suave">${esc(it.clave)}</code></div>
-    ${tomasDe(it)}</div>`;
+/* nombre de un elemento; si se puede marcar, todo él es la casilla */
+function itemCab(etapa, filtro, html, clave = "") {
+  const x = etapa ? casillaSel(etapa, filtro) : "";
+  return x ? `<label class="item-cab marcable" title="${esc(clave)}">${x}<span>${html}</span></label>` : `<div class="item-cab" title="${esc(clave)}">${html}</div>`;
+}
+
+/* un personaje: su referencia de frente y, debajo y más pequeñas, sus vistas */
+function personajeHTML(p, ref, vistas, etiqueta) {
+  const etapa = GEN.etapa === "vistas" ? "vistas" : "referencias", haciendo = generandose("vistas", p.id), hay = vistas.some(([, v]) => activas(v));
+  const columna = ([n, v]) => `<section><h5>${n}</h5>${activas(v) || (prefs.descartadas && v.tomas.some(descartadaVisible)) ? tomasDe(v)
+    : `<div class="falta ${haciendo ? "haciendo" : ""}">${faltaHTML("vistas", p.id, v.clave)}</div>`}</section>`;
+  const boton = GEN.modo || (!hay && !activas(ref)) ? "" : otraHTML("vistas", p.id, "", "enlinea");
+  return `<div class="item">${itemCab(etapa, p.id, etiqueta + estadoItem(ref), ref.clave)}<div class="pers-col">${tomasDe(ref, otraHTML("referencias", p.id, ref.clave))}
+    ${vistas.length ? `<div class="pers-vistas"><div class="pv-cab"><h4>Vistas</h4>${boton}</div><div class="pv-fila">${vistas.map(columna).join("")}</div></div>` : ""}</div></div>`;
+}
+
+function itemHTML(it, etiqueta, fin = null) {
+  const junta = it.etapa === "acabado", otra = junta && activas(it) ? "" : otraHTML(it.etapa, filtroDe(it), it.clave);
+  const cab = itemCab(junta ? "" : fin && GEN.etapa === fin.etapa ? fin.etapa : it.etapa, filtroDe(it), etiqueta + estadoItem(it), it.clave);
+  const cls = `item ${["keyframes", "video"].includes(it.etapa) ? "plano" : ""}`;
+  if (!fin) return `<div class="${cls}">${cab}${tomasDe(it, otra)}</div>`;
+  // plano con inicio y fin: las dos imágenes juntas, en el orden en que se ven
+  return `<div class="${cls}">${cab}<div class="ini-fin"><section><h4>Empieza así</h4>${tomasDe(it, otra)}</section>
+    <section><h4>Acaba así</h4>${tomasDe(fin, otraHTML("keyframes_fin", filtroDe(fin), fin.clave))}</section></div></div>`;
 }
 
 function columnaHTML(it, titulo) {
@@ -622,6 +1008,12 @@ function motorVoz(clave, wf) {
   return "🗣 " + wf;
 }
 
+/* con qué modelo se hizo una versión */
+const MODELO_WF = [[/^flux3/, "FLUX.3 Klein"], [/^acestep/, "ACE-Step 1.5"], [/^rife/, "RIFE"], [/^esrgan/, "Real-ESRGAN"], [/^seedvr2/, "SeedVR2"]];
+const modeloDe = (clave, t) => motorVoz(clave, t.workflow)?.replace("🗣 ", "") || (t.modelo && (NOMBRE_MODELO_VIDEO[t.modelo] || t.modelo)) || MODELO_WF.find(([r]) => r.test(t.workflow || ""))?.[1] || t.escalador || "";
+/* lo que dura el clip de un plano */
+const durClip = (clave) => etiquetaDuracion(planosDe().find((x) => x.id === clave.split("/")[1]) || {});
+
 function tomaHTML(it, t) {
   const slug = datos.slug, a = t.archivo, elegida = it.elegida === t.id;
   let media;
@@ -631,27 +1023,23 @@ function tomaHTML(it, t) {
   } else if (a && a.existe && (a.tipo === "imagen" || a.tipo === "video")) {
     const retrato = it.clave.startsWith("ref/") ? " retrato" : "";
     media = `<div class="media${retrato}" data-ver="${esc(it.clave)}|${t.id}"><img loading="lazy" src="${urlMini(slug, a)}" alt="${esc(it.clave)} t${t.id}">
-      ${a.tipo === "video" ? '<span class="play">▶</span>' : ""}</div>`;
+      ${a.tipo === "video" ? `<span class="play">▶</span>${durClip(it.clave)}` : ""}</div>`;
   } else {
-    media = `<div class="media sin">${t.borrada ? "🗑️ archivo borrado del disco" : t.estado === "error" ? "⚠ " + esc((t.error || "error").slice(0, 160)) : a && !a.existe ? "archivo no encontrado" : esc(ESTADOS[t.estado]?.[1] || t.estado)}</div>`;
+    media = `<div class="media sin">${t.borrada ? "archivo borrado del disco" : t.estado === "error" ? "⚠ " + esc((t.error || "error").slice(0, 160)) : a && !a.existe ? "archivo no encontrado" : esc(ESTADOS[t.estado]?.[1] || t.estado)}</div>`;
   }
-  const est = elegida ? "elegida" : t.estado;
-  const [ico, nom, ayuda] = ESTADOS[est] || ["", est, ""];
-  const extra = [motorVoz(it.clave, t.workflow), t.modelo && "🧠 " + t.modelo, t.escalador && "🔍 " + t.escalador, t.tam,
-    t.wer != null && t.wer !== "" ? `WER ${Math.round(parseFloat(t.wer) * 100)}%` : null].filter(Boolean);
-  const libre = !datos.trabajo;
+  const est = elegida ? "elegida" : t.estado, [, nom, ayuda] = ESTADOS[est] || ["", est, ""];
+  const modelo = modeloDe(it.clave, t), extra = [modelo && `<span class="mod">${esc(modelo)}</span>`, t.tam && esc(t.tam.replace("x", " × "))].filter(Boolean).join("");
+  const tecnico = [t.duracion_s ? `Se generó en ${Math.round(t.duracion_s)} s` : "", t.wer != null && t.wer !== "" ? `Palabras mal leídas (WER): ${Math.round(parseFloat(t.wer) * 100)} %` : ""].filter(Boolean).join(" · ");
+  const libre = !datos.trabajo, ref = `${esc(it.clave)}|${t.id}`;
   const puede = t.estado !== "descartada" && t.estado !== "encolada" && libre;
   return `<div class="toma ${est}">
     ${media}
     <div class="pie">
-      <div class="fila"><b>t${esc(t.id)}</b>${chip(`${ico} ${nom}`, est, ayuda)}${extra.map((x) => chip(x)).join("")}
-        ${t.duracion_s ? `<span class="chip" title="tiempo de generación">⏱ ${Math.round(t.duracion_s)} s</span>` : ""}</div>
-      ${t.motivo ? `<div class="suave pequeño">${t.estado === "descartada" ? "✖ " : "🗒️ "}${esc(t.motivo)}</div>` : ""}
-      <div class="fila">
-        ${t.estado === "hecha" && !elegida ? `<button class="mini" data-elegir="${esc(it.clave)}|${t.id}" ${libre ? "" : "disabled"}>⭐ Elegir</button>` : ""}
-        ${puede ? `<button class="mini sec" data-descartar="${esc(it.clave)}|${t.id}">✖ Descartar</button>` : ""}
-        ${a && a.existe && libre ? `<button class="mini borrar" data-borrar="${esc(it.clave)}|${t.id}" title="Borrar el archivo del disco">🗑️</button>` : ""}
-      </div>
+      <div class="to-cab" title="${esc(tecnico)}"><b>Versión ${esc(t.id)}</b>${elegida ? `<span class="to-ok" title="${esc(ayuda)}">✓ Elegida</span>`
+        : t.estado === "hecha" ? `<button class="mini sec" data-elegir="${ref}" ${libre ? "" : "disabled"}>Elegir</button>` : `<span class="to-est ${esc(t.estado)}" title="${esc(ayuda)}">${esc(nom)}</span>`}</div>
+      ${extra ? `<div class="to-mod">${extra}</div>` : ""}${t.motivo ? `<div class="to-extra">${esc(t.motivo)}</div>` : ""}
+      ${puede || (a?.existe && libre) ? `<div class="to-acc">${puede ? `<button data-descartar="${ref}" title="No se usará; el archivo se conserva">Descartar</button>` : ""}
+        ${a?.existe && libre ? `<button data-borrar="${ref}" title="Borrar el archivo del disco" aria-label="Borrar la versión ${esc(t.id)}">${icono("borrar")}</button>` : ""}</div>` : ""}
     </div></div>`;
 }
 
@@ -665,18 +1053,16 @@ async function pintarGuion(c) {
   if (!g) return pintarAsistenteGuion(c);
   const indic = enc ? [enc.notas, ...(enc.indicaciones || [])].filter(Boolean) : [];
   const gen = enc?.guion;
-  const encargo = enc ? `<div class="tarjeta encargo"><h3>📮 Encargo</h3><div class="fila chips">
-      ${enc.titulo ? chip("📖 " + enc.titulo) : ""}${enc.duracion_objetivo_s ? chip(`⏱ ${enc.duracion_objetivo_s} s`) : ""}
-      ${enc.estilo ? chip("🎨 " + (CFG.estilos.find((e) => e.id === enc.estilo)?.nombre || enc.estilo)) : ""}
-      ${enc.escenas ? chip(`🎬 ${enc.escenas} escenas`) : ""}${enc.con_voz != null ? chip(enc.con_voz ? "🎙️ con narración" : "🔇 sin voz") : ""}
-      ${gen ? chip(`✍️ ${NOMBRE_MOTOR[gen.motor] || gen.motor} ${gen.modelo}`) : ""}</div>
-      ${indic.map((x) => `<p class="cita">🗒️ ${esc(x)}</p>`).join("")}</div>` : "";
+  const encargo = enc ? `<section class="sec-guion"><h3>Lo que pediste</h3>${tablaDatos([["trabajos", "Duración", enc.duracion_objetivo_s && `${enc.duracion_objetivo_s} s`], ["proyectos", "Escenas", enc.escenas],
+      ["estilo", "Estilo", enc.estilo && (CFG.estilos.find((e) => e.id === enc.estilo)?.nombre || enc.estilo)], ["voz", "Voz", enc.con_voz != null && (enc.con_voz ? "con narración" : "sin voz")],
+      ["escribir", "Guionista", gen && `${NOMBRE_MOTOR[gen.motor] || gen.motor} ${gen.modelo}`]])}
+      ${indic.map((x) => `<p class="cita">${esc(x)}</p>`).join("")}</section>` : "";
   c.innerHTML = `
-    <div class="intro">El <b>guion de planos</b> (<code>shots.json</code>) traduce el relato a lo que se va a generar: quién aparece y
-      cómo es, dónde ocurre, y cada plano con su duración, encuadre, acción, prompt de imagen, movimiento y narración. Todo lo demás sale de aquí.</div>
+    <details class="ayuda-p"><summary>${icono("info")}Cómo funciona</summary><div>El <b>guion de planos</b> (<code>shots.json</code>) traduce el relato a lo que se va a generar: quién aparece y
+      cómo es, dónde ocurre, y cada plano con su duración, encuadre, acción, prompt de imagen, movimiento y narración. Todo lo demás sale de aquí.</div></details>
     ${guionGeneral(g)}
     ${encargo}
-    ${datos.relato ? `<details class="tarjeta"><summary>📖 Relato original (${datos.relato.split(/\s+/).length} palabras)</summary><div class="relato">${esc(datos.relato)}</div></details>` : ""}
+    ${datos.relato ? `<details class="tarjeta relato-original"><summary>${icono("api")}Relato original <span class="suave">${datos.relato.split(/\s+/).length} palabras</span></summary><div class="relato">${esc(datos.relato)}</div></details>` : ""}
     ${rehacerGuionHTML()}`;
   montarRehacerGuion(c);
 }
@@ -686,12 +1072,12 @@ async function pintarJson(c) {
   const { texto, fallido } = await api("GET", `/api/proyectos/${encodeURIComponent(slug)}/guion`);
   c.innerHTML = `
     <div class="fila entre">
-      <div class="conmutador"><button class="${prefs.jsonEditar ? "sec" : ""}" data-json="ver">🔎 Ver (coloreado)</button><button class="${prefs.jsonEditar ? "" : "sec"}" data-json="editar">✏️ Editar</button></div>
+      <div class="conmutador"><button class="${prefs.jsonEditar ? "sec" : ""}" data-json="ver">Ver</button><button class="${prefs.jsonEditar ? "" : "sec"}" data-json="editar">Editar</button></div>
       ${prefs.jsonEditar ? `<span class="fila"><span class="suave pequeño">Se valida contra el esquema antes de guardar (copia en shots.json.bak)</span>
-        <button class="sec" id="g-validar">Validar</button><button id="g-guardar">Guardar</button></span>` : `<span class="fila"><button class="mini sec" data-plegar="1">⊞ Desplegar todo</button><button class="mini sec" data-plegar="0">⊟ Plegar todo</button></span>`}
+        <button class="sec" id="g-validar">Validar</button><button id="g-guardar">Guardar</button></span>` : `<span class="fila"><button class="mini sec" data-plegar="1">Desplegar todo</button><button class="mini sec" data-plegar="0">Plegar todo</button></span>`}
     </div>
-    ${fallido ? `<div class="banda aviso pequeño">⚠ Aún no hay guion válido: esto es el <b>último intento del guionista</b>, que no pasó la validación
-      (<code>guion_fallido.json</code>). Pulsa ✏️ Editar, corrige lo que diga Validar y Guarda: se convierte en el guion.</div>` : ""}
+    ${fallido ? `<div class="banda aviso pequeño">Aún no hay guion válido: esto es el <b>último intento del guionista</b>, que no pasó la validación
+      (<code>guion_fallido.json</code>). Pulsa Editar, corrige lo que diga Validar y Guarda: se convierte en el guion.</div>` : ""}
     <ul class="mensajes" id="g-msg"></ul>
     ${prefs.jsonEditar ? `<textarea class="codigo" id="g-texto" spellcheck="false" placeholder="Aún no hay guion.">${esc(texto)}</textarea>`
       : `<div class="json">${texto ? jsonArbol(texto) : '<span class="suave">vacío</span>'}</div>`}`;
@@ -701,8 +1087,8 @@ async function pintarJson(c) {
   const enviar = async (soloValidar) => {
     try {
       const r = await api("PUT", `/api/proyectos/${encodeURIComponent(slug)}/guion${soloValidar ? "?solo_validar=true" : ""}`, { texto: $("#g-texto").value });
-      $("#g-msg").innerHTML = [...r.errores.map((e) => `<li class="err">✗ ${esc(e)}</li>`), ...r.avisos.map((a) => `<li>⚠ ${esc(a)}</li>`),
-        r.ok ? `<li style="color:var(--ok)">✓ ${r.guardado ? "guardado" : "válido"}${r.resumen ? ` · ${esc(r.resumen)}` : ""}</li>` : ""].join("");
+      $("#g-msg").innerHTML = [...r.errores.map((e) => `<li class="err">${esc(e)}</li>`), ...r.avisos.map((a) => `<li>${esc(a)}</li>`),
+        r.ok ? `<li style="color:var(--ok)">${r.guardado ? "guardado" : "válido"}${r.resumen ? ` · ${esc(r.resumen)}` : ""}</li>` : ""].join("");
       if (r.guardado) { datos = await cargarDetalle(slug); pintarBanda(); }
     } catch (e) { avisar(e.message, true); }
   };
@@ -724,50 +1110,56 @@ function mb(icono, nombre, valor, html = false) {
   return valor ? `<div class="mb"><div class="mb-et">${icono} ${nombre}</div><div class="mb-v">${html ? valor : esc(valor)}</div></div>` : "";
 }
 
+/* tabla de datos con un icono por fila: [icono, nombre, valor] */
+const tablaDatos = (filas) => `<dl class="po-datos ancha">${filas.filter(([, , v]) => v).map(([ic, n, v, t]) => `<div ${t ? `title="${esc(t)}"` : ""}>${icono(ic)}<dt>${n}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+const IDIOMAS = { es: "español", en: "inglés", fr: "francés", it: "italiano", pt: "portugués", de: "alemán", ca: "catalán", gl: "gallego", eu: "euskera" };
+
 function guionGeneral(g) {
   const planos = planosDe(), suma = planos.reduce((s, p) => s + p.duracion_s, 0);
-  return `<div class="tarjeta ficha-general">
-    <h3>${esc(g.titulo)}</h3>
-    <div class="fila chips">${chip("🎨 estilo principal: " + (CFG.estilos.find((e) => e.id === g.estilo)?.nombre || g.estilo), "", "El estilo con el que se creó; puedes probar otros desde la cabecera (🎨 Estilo)")}${chip("🌐 " + g.idioma)}
-      ${chip(`⏱ ${suma} s de ${g.duracion_objetivo_s} s objetivo`)}${chip(`🎬 ${g.escenas.length} escena${g.escenas.length === 1 ? "" : "s"} · ${planos.length} planos`)}${chip(g.con_voz === false ? "🔇 sin voz" : "🎙️ con narración")}</div>
-    <div class="fg-datos">${[["🎙️", "Narrador", `${g.narrador.voz}${g.narrador.tono_general ? ", tono " + g.narrador.tono_general : ""}`],
-      ["🎵", "Música", g.musica_global],
-      ["🏷️", "Etiquetas musicales", [g.musica_tags, g.musica_bpm && g.musica_bpm + " bpm", g.musica_tonalidad].filter(Boolean).join(", ")]]
-      .filter(([, , v]) => v).map(([ic, n, v]) => `<div class="fg-fila"><span class="fg-et">${ic} ${n}</span> · ${esc(v)}</div>`).join("")}</div></div>`;
+  return tablaDatos([["trabajos", "Duración", `${suma} s${suma === g.duracion_objetivo_s ? "" : ` (el objetivo son ${g.duracion_objetivo_s} s)`}`],
+    ["proyectos", "Estructura", `${g.escenas.length} escena${g.escenas.length === 1 ? "" : "s"}, ${planos.length} planos`],
+    ["estilo", "Estilo principal", CFG.estilos.find((e) => e.id === g.estilo)?.nombre || g.estilo, "El estilo con el que se creó; puedes probar otros desde la cabecera"],
+    ["idioma", "Idioma", IDIOMAS[g.idioma] || g.idioma],
+    ["voz", "Narrador", g.con_voz === false ? "sin voz" : `${g.narrador.voz}${g.narrador.tono_general ? `, tono ${g.narrador.tono_general}` : ""}`],
+    ["audio", "Música", g.musica_global],
+    ["etiqueta", "Etiquetas musicales", [g.musica_tags, g.musica_bpm && g.musica_bpm + " bpm", g.musica_tonalidad].filter(Boolean).join(", ")]]);
 }
 
 function guionPersonajes(g) {
   return `<div class="rejilla ancha">${g.personajes.map((p) => `<div class="tarjeta ficha-pers">
     <div class="fp-img">${img(`ref/${p.id}/frente`, 240) || '<span class="hueco">sin referencia</span>'}</div>
     <div><h3>${esc(p.nombre)} <code class="suave pequeño">${esc(p.id)}</code>${p.tipo === "objeto" ? " " + chip("objeto") : ""}</h3>
-      ${mb("👤", "Aspecto", p.descripcion_visual)}${mb("👕", "Vestuario", p.vestuario)}
-      ${(p.rasgos_clave || []).length ? mb("🔑", "Rasgos clave (se repiten en cada prompt)", `<div class="fila chips">${p.rasgos_clave.map((r) => chip(r)).join("")}</div>`, true) : ""}
-      ${mb("🗣️", "Voz", p.voz)}
-      <details class="mb"><summary class="mb-et">🖼️ Prompt de referencia</summary><p class="pequeño suave">${esc(p.prompt_referencia)}</p></details></div></div>`).join("")}</div>`;
+      ${mb(icono("referencias"), "Aspecto", p.descripcion_visual)}${mb(icono("vestuario"), "Vestuario", p.vestuario)}
+      ${(p.rasgos_clave || []).length ? mb(icono("etiqueta"), "Rasgos clave (se repiten en cada prompt)", `<div class="fila chips">${p.rasgos_clave.map((r) => chip(r)).join("")}</div>`, true) : ""}
+      ${mb(icono("voz"), "Voz", p.voz)}
+      <details class="mb"><summary class="mb-et">Texto para la IA</summary><p class="pequeño suave">${esc(p.prompt_referencia)}</p></details></div></div>`).join("")}</div>`;
 }
 
 function guionLocalizaciones(g) {
   return `<div class="rejilla">${g.localizaciones.map((l) => `<div class="tarjeta ficha-loc">
     <div class="fl-img">${img(`loc/${l.id}`, 480) || '<span class="hueco">sin referencia</span>'}</div>
-    <h3>${esc(l.id)}</h3>${mb("📝", "Descripción", l.descripcion)}${mb("💡", "Luz", l.luz)}
-    ${(l.paleta || []).length ? mb("🎨", "Paleta", `<div class="paleta">${l.paleta.map((c) => `<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join("")}</div>`, true) : ""}
-    <details class="mb"><summary class="mb-et">🖼️ Prompt de referencia</summary><p class="pequeño suave">${esc(l.prompt_referencia)}</p></details></div>`).join("")}</div>`;
+    <h3>${esc(l.id)}</h3>${mb(icono("lugar"), "Descripción", l.descripcion)}${mb(icono("sol"), "Luz", l.luz)}
+    ${(l.paleta || []).length ? mb(icono("estilo"), "Paleta", `<div class="paleta">${l.paleta.map((c) => `<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join("")}</div>`, true) : ""}
+    <details class="mb"><summary class="mb-et">Texto para la IA</summary><p class="pequeño suave">${esc(l.prompt_referencia)}</p></details></div>`).join("")}</div>`;
 }
 
+/* cómo se anima un plano, dicho en claro */
+const MODO_VIDEO = { i2v: "parte de su fotograma", flf2v: "va del fotograma inicial al final", estatico: "imagen fija con zoom lento" };
 function guionEscenas(g) {
-  return g.escenas.map((e) => `<details class="escena-g" open>
-    <summary class="escena-cab"><h3>Escena ${esc(e.id)}</h3><span>${esc(e.resumen)}</span>
-      <span class="pequeño">· ${e.planos.length} planos · ${e.planos.reduce((s, p) => s + p.duracion_s, 0)} s</span></summary>
+  const nombre = (id) => g.personajes.find((x) => x.id === id)?.nombre || id, fila = (ic, n, v) => mb(icono(ic), n, v);
+  return g.escenas.map((e, i) => `<details class="escena-g" open>
+    <summary class="escena-cab">${sello("proyectos")}<h3>Escena ${i + 1}</h3><span>${esc(e.resumen)}</span>
+      <small class="es-meta">${e.planos.length} plano${e.planos.length === 1 ? "" : "s"} · ${segEscena(e)} s</small></summary>
     <div class="escena-cuerpo">
-    <div class="fila chips">${chip("📍 " + e.localizacion)}${chip("🎭 " + e.ambiente)}${chip("🎵 " + e.musica)}</div>
-    <div class="planos-g">${e.planos.map((p) => `<div class="plano-g">
+    <dl class="eg-datos">${[["lugar", "Lugar", e.localizacion], ["ambiente", "Ambiente", e.ambiente], ["audio", "Música", e.musica]].filter(([, , v]) => v).map(([ic, n, v]) => `<div>${icono(ic)}<dt>${n}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    <div class="planos-g">${e.planos.map((p, n) => `<div class="plano-g">
       <div class="pg-img">${img(`kf/${p.id}`, 320) || '<span class="hueco">sin fotograma</span>'}</div>
-      <div class="fila entre"><b>${esc(p.id)}</b><span class="pequeño suave">⏱ ${p.duracion_s} s · ${esc(p.encuadre)} · ${esc(p.transicion_entrada)}</span></div>
-      ${mb("🎬", "Acción", p.accion)}${mb("🎥", "Cámara", p.camara)}
-      ${p.narracion ? mb("🎙️", "Narración", `<span class="cita">“${esc(p.narracion)}”</span>${p.emocion_narracion ? ` <span class="suave pequeño">(${esc(p.emocion_narracion)})</span>` : ""}`, true) : ""}
-      ${p.dialogo ? mb("💬", `Diálogo · ${esc(p.dialogo.personaje)}`, `<span class="cita">“${esc(p.dialogo.texto)}”</span>`, true) : ""}
-      <div class="fila chips">${(p.personajes || []).map((x) => chip("🧍 " + x)).join("")}${chip("🎞️ " + p.modo_video)}${conFin(p) ? chip("🏁 inicio y fin") : ""}</div>
-      <details class="mb"><summary class="mb-et">🖼️ Prompts de imagen y movimiento</summary><p class="pequeño suave">🖼️ ${esc(p.prompt_fotograma)}</p>${p.prompt_fotograma_fin ? `<p class="pequeño suave">🏁 ${esc(p.prompt_fotograma_fin)}</p>` : ""}<p class="pequeño suave">🎞️ ${esc(p.prompt_movimiento)}</p></details>
+      <div class="pl-nom"><b>Plano ${n + 1}</b> <code>${esc(p.id)}</code></div>
+      ${fila("trabajos", "Duración", `${p.duracion_s} s${p.transicion_entrada ? `, entra por ${p.transicion_entrada.replace(/_/g, " a ")}` : ""}`)}${fila("accion", "Acción", p.accion)}${fila("video", "Cámara", [p.encuadre, p.camara].filter(Boolean).join(", "))}
+      ${fila("referencias", "Personajes", (p.personajes || []).map(nombre).join(", "))}${fila("generar", "Animación", MODO_VIDEO[p.modo_video] || p.modo_video)}
+      ${p.narracion ? mb(icono("voz"), "Narración", `<span class="cita">“${esc(p.narracion)}”</span>${p.emocion_narracion ? ` <span class="suave pequeño">(${esc(p.emocion_narracion)})</span>` : ""}`, true) : ""}
+      ${p.dialogo ? mb(icono("chat"), `Habla ${esc(nombre(p.dialogo.personaje))}`, `<span class="cita">“${esc(p.dialogo.texto)}”</span>`, true) : ""}
+      <details class="mb"><summary class="mb-et">Textos para la IA</summary><p class="pequeño suave">${esc(p.prompt_fotograma)}</p>${p.prompt_fotograma_fin ? `<p class="pequeño suave">${esc(p.prompt_fotograma_fin)}</p>` : ""}<p class="pequeño suave">${esc(p.prompt_movimiento)}</p></details>
     </div>`).join("")}</div></div></details>`).join("");
 }
 
@@ -789,17 +1181,17 @@ function jsonArbol(texto) {
 
 // ------------------------------------------------------------ pestaña montaje
 function salidaHTML(f, etiqueta) {
-  const slug = datos.slug, borrar = datos.trabajo ? "" : `<button class="mini borrar" data-borrar-salida="${esc(f.ruta)}" title="Borrar del disco">🗑️</button>`;
-  const bajar = `<a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar a este equipo (${megas(f.bytes)})">⬇️ Descargar</a>`;
+  const slug = datos.slug, borrar = datos.trabajo ? "" : `<button class="mini borrar" data-borrar-salida="${esc(f.ruta)}" title="Borrar del disco" aria-label="Borrar ${esc(f.nombre)}">${icono("borrar")}</button>`;
+  const bajar = `<a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar a este equipo (${megas(f.bytes)})">Descargar</a>`;
   if (f.tipo === "video") return `<div class="tarjeta salida">
-      <video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>
-      <div class="fila entre"><span class="fila"><b>${esc(f.nombre)}</b>${etiquetaDuracion(f)}</span><span class="salida-acc">${bajar}${borrar}</span></div>
+      <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}</div>
+      <div class="fila entre"><b>${esc(f.nombre)}</b><span class="salida-acc">${bajar}${borrar}</span></div>
       <div class="suave pequeño">${etiqueta ? esc(etiqueta) + " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</div></div>`;
   if (f.tipo === "imagen") return `<div class="tarjeta salida"><a href="${urlArchivo(slug, f)}" target="_blank">
       <img loading="lazy" src="${urlMini(slug, f, 480)}" style="width:100%"></a>
       <div class="fila entre"><span class="pequeño">${esc(f.nombre)}</span>${borrar}</div><div class="suave pequeño">${esc(hace(f.mtime))}</div></div>`;
-  return `<span class="salida-otro">📄 <a href="${urlArchivo(slug, f)}" target="_blank">${esc(f.nombre)}</a>
-    <a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar">⬇️</a> ${borrar}</span>`;
+  return `<span class="salida-otro"><a href="${urlArchivo(slug, f)}" target="_blank">${esc(f.nombre)}</a>
+    <a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar">Descargar</a> ${borrar}</span>`;
 }
 
 function pintarMontaje(c) {
@@ -812,23 +1204,25 @@ function pintarMontaje(c) {
     return `<div class="finales">${vids.map((f) => salidaHTML(f, etq(f))).join("") || `<p class="vacio pequeño">${vacio}</p>`}</div>
       ${otros.length ? `<div class="fila pequeño otros-salida">Subtítulos y otros: ${otros.map((f) => salidaHTML(f)).join("")}</div>` : ""}`;
   };
-  const sec = (form, cab, cuerpo) => `<section class="paso-bloque" style="--c:${GRUPOS[3].color}"><div class="lanzador">${form}</div>
-    <div class="resultados"><div class="resultados-cab"><span class="rc-tit">${cab}</span></div>${cuerpo}</div></section>`;
-  const herramienta = `<div class="modelos-campo suelto">${modelosCampo("montaje", "🧠 Herramienta")}</div>`;
+  const sec = (form, cab, cuerpo, hay) => {  // si ya hay algo montado, va primero
+    const partes = [`<div class="lanzador">${form}</div>`, `<div class="resultados"><div class="resultados-cab"><span class="rc-tit">${cab}</span></div>${cuerpo}</div>`];
+    return `<section class="paso-bloque">${(hay ? partes.reverse() : partes).join("")}</section>`;
+  };
+  const herramienta = `<div class="modelos-campo suelto">${modelosCampo("montaje", "Herramienta")}</div>`;
   let cuerpo;
   if (vista.sub === "final") {
-    cuerpo = herramienta + sec(formLanzar("Montaje final", "🎬", base("assemble"), ["formato", "escalador", "subtitulos_quemados"], "▶ Montar",
-        { desc: "El corto terminado con el mejor clip de cada plano. Formato = resolución de salida (1080p en «final»); escalador = qué clips acabados usar si los hay de los dos (no vuelve a escalar nada: eso se hace en ✨ Acabado)." },
+    cuerpo = sec(formLanzar("Montar el corto", base("assemble"), ["calidad_montaje", "escalador_montaje", "subtitulos_quemados"], "Montar",
+        { desc: "Une el mejor clip de cada plano con la voz, la música y los subtítulos." },
         `<div class="previsto">${PREVISTO.slug === slug ? PREVISTO.html : PREVISTO.cargando}</div>`),
-      "Montaje final (final/)", lista(fin, (f) => /_(borrador|estandar)(_[a-z0-9]+)?\./.test(f.nombre) ? "🚀 corto automático" : "montaje final", "Aún no hay montaje final."));
+      "Montajes", lista(fin, (f) => /_(borrador|estandar)(_[a-z0-9]+)?\./.test(f.nombre) ? "corto automático" : "montaje final", "Aún no hay montaje final."), fin.length) + herramienta;
   } else if (vista.sub === "hojas") {
-    cuerpo = sec(formLanzar("Hojas de contacto", "🗂️", base("contact"), ["etapa_contact"], "▶ Generar", { desc: "Todas las tomas de una etapa en una sola imagen, para revisarlas de un vistazo." }),
-      "Hojas de contacto (revision/)", `<div class="rejilla">${hojas.map((f) => salidaHTML(f)).join("") || '<p class="vacio pequeño">No hay hojas.</p>'}</div>`);
+    cuerpo = sec(formLanzar("Nueva hoja de contacto", base("contact"), ["etapa_contact"], "Generar", { desc: "Todas las versiones de una etapa en una sola imagen." }),
+      "Hojas de contacto", `<div class="rejilla">${hojas.map((f) => salidaHTML(f)).join("") || '<p class="vacio pequeño">No hay hojas.</p>'}</div>`, hojas.length);
   } else {
-    cuerpo = herramienta + sec(formLanzar("Animatic", "🧪", base("animatic"), ["sin_subtitulos", "sin_video"], "▶ Montar", { desc: "Montaje rápido de prueba en borrador, con los clips de vídeo elegidos o, si aún no hay, con los fotogramas." }),
-      "Animatics (final/)", lista(anim, (f) => f.nombre.includes("_video") ? "con clips de vídeo" : "con fotogramas", "Aún no hay animatics."));
+    cuerpo = sec(formLanzar("Montar un animatic", base("animatic"), ["sin_subtitulos", "sin_video"], "Montar", { desc: "Prueba rápida con los clips elegidos o, si aún no hay, con los fotogramas." }),
+      "Animatics", lista(anim, (f) => f.nombre.includes("_video") ? "con clips de vídeo" : "con fotogramas", "Aún no hay animatics."), anim.length) + herramienta;
   }
-  c.innerHTML = `<div class="intro">${INTRO.montaje}</div>${cuerpo}`;
+  c.innerHTML = ayudaHTML(INTRO.montaje) + cuerpo;
   activarForms(c);
   const fm = [...c.querySelectorAll("form.lanzar")].find((f) => JSON.parse(f.dataset.base)[0] === "assemble");
   if (fm) {
@@ -840,10 +1234,10 @@ function pintarMontaje(c) {
 /* vista previa del montaje final: qué clip entra en cada plano con el formato y escalador del formulario */
 const PREVISTO = { cargando: '<p class="suave pequeño">🔎 Calculando qué clip entrará en cada plano…</p>', html: "", slug: null, n: 0 };
 const TIPOS_CLIP = {
-  escalado: ["🔍", "escalado", "El clip acabado (interpolado y escalado): la mejor calidad."],
-  interpolado: ["↔", "interpolado", "El clip interpolado a 24 fps, sin escalar."],
-  crudo: ["🎞️", "clip crudo", "El clip de vídeo elegido, tal cual salió del modelo."],
-  fotograma: ["🖼️", "fotograma", "Sin vídeo: el fotograma clave con un zoom lento."],
+  escalado: ["", "1080p", "El clip acabado (interpolado y escalado): la mejor calidad."],
+  interpolado: ["", "24 fps", "El clip interpolado a 24 fps, sin escalar."],
+  crudo: ["", "vídeo sin acabar", "El clip de vídeo elegido, tal cual salió del modelo."],
+  fotograma: ["", "fotograma", "Sin vídeo: el fotograma clave con un zoom lento."],
 };
 
 async function cargarPrevisto(form) {
@@ -875,16 +1269,16 @@ function previstoHTML(r) {
     const cartas = r.planos.filter((p) => p.escena === e).map((p) => {
       const [ic, nombre] = TIPOS_CLIP[p.tipo];
       const a = p.archivo, ver = p.clave && p.toma && a?.existe ? `data-ver="${esc(p.clave)}|${esc(p.toma)}"` : "";
-      const media = a?.existe ? `<div class="prev-media" ${ver}><img loading="lazy" src="${urlMini(datos.slug, a, 200)}" alt="">${a.tipo === "video" ? '<span class="play">▶</span>' : ""}</div>`
+      const media = a?.existe ? `<div class="prev-media" ${ver}><img loading="lazy" src="${urlMini(datos.slug, a, 200)}" alt="">${a.tipo === "video" ? '<span class="play">▶</span>' : ""}${durClip(`x/${p.plano}`)}</div>`
         : '<div class="prev-media vacia">—</div>';
       return `<div class="prev-plano t-${p.tipo} ${p.aviso ? "falta" : ""}" title="${esc(p.detalle + (p.aviso ? "\n⚠ " + p.aviso : ""))}">
         ${media}<div class="prev-txt"><b>${esc(p.plano)}</b><span class="prev-tipo">${ic} ${nombre}${p.toma && p.tipo !== "fotograma" ? ` · t${esc(p.toma)}` : ""}</span>
         <span class="prev-det">${esc(p.detalle)}</span>${p.aviso ? `<span class="prev-aviso">⚠ ${esc(p.aviso)}</span>` : ""}</div></div>`;
     }).join("");
-    return `<div class="prev-escena"><span class="prev-esc">🎬 ${esc(e)}</span><div class="prev-planos">${cartas}</div></div>`;
+    return `<div class="prev-escena"><span class="prev-esc">${esc(e)}</span><div class="prev-planos">${cartas}</div></div>`;
   }).join("");
   const [w, h] = r.tam;
-  return `<div class="previsto-cab"><b>🔎 Qué clip entrará en cada plano</b>
+  return `<div class="previsto-cab"><b>Qué clip entrará en cada plano</b>
       <span class="suave pequeño">formato «${esc(r.formato)}» · ${w}×${h}${CFG.formatos[r.formato]?.escalar_a ? ` · escalador ${esc(r.escalador)}` : ""} · se actualiza al cambiar el formato</span></div>
     <div class="prev-resumen">${resumen}${estado}</div>${escenas}`;
 }
@@ -901,7 +1295,7 @@ function verToma(clave, tid) {
   const lista = listaVisor(), i = lista.indexOf(`${clave}|${tid}`);
   Object.assign(VISOR, { clave, tid }, i >= 0 ? { idx: i } : {});
   const a = t.archivo, url = a?.existe ? urlArchivo(datos.slug, a) : null;
-  const media = !url ? `<div class="visor-vacio">${t.borrada ? "🗑️ Archivo borrado del disco" : "Sin archivo"}</div>`
+  const media = !url ? `<div class="visor-vacio">${t.borrada ? "Archivo borrado del disco" : "Sin archivo"}</div>`
     : a.tipo === "video" ? `<video controls autoplay loop src="${url}"></video>`
     : a.tipo === "audio" ? `<audio controls autoplay src="${url}"></audio>` : `<img src="${url}">`;
   const elegida = it.elegida === tid && t.estado === "hecha", libre = !datos.trabajo;
@@ -911,7 +1305,7 @@ function verToma(clave, tid) {
     elegida ? (it.eleccion === "auto" ? '<span class="suave pequeño">elegida automáticamente (la primera hecha)</span>' : "")
       : t.estado === "hecha" ? `<button class="mini" data-elegir="${esc(clave)}|${esc(tid)}" ${libre ? "" : "disabled"}>⭐ Elegir</button>` : "",
     puede ? `<button class="mini sec" data-descartar="${esc(clave)}|${esc(tid)}">✖ Descartar</button>` : "",
-    a?.existe && libre ? `<button class="mini borrar" data-borrar="${esc(clave)}|${esc(tid)}" title="Borrar el archivo del disco">🗑️ Borrar</button>` : "",
+    a?.existe && libre ? `<button class="mini borrar" data-borrar="${esc(clave)}|${esc(tid)}" title="Borrar el archivo del disco">${icono("borrar")} Borrar</button>` : "",
     !libre ? '<span class="suave pequeño">hay un trabajo en curso: acciones bloqueadas</span>' : "",
   ].join("");
   const pos = i >= 0 ? i : VISOR.idx, n = lista.length;
@@ -992,13 +1386,13 @@ document.addEventListener("click", async (ev) => {
   if (bo) {
     const [clave, toma] = bo.dataset.borrar.split("|");
     const it = itemDe(clave), elegida = it?.elegida === toma;
-    const ok = await preguntar({ titulo: `🗑️ Borrar ${clave} · t${toma} del disco`,
+    const ok = await preguntar({ titulo: `Borrar ${clave} · t${toma} del disco`,
       texto: `Se borra el archivo para siempre (no va a la papelera).${elegida ? " Es la toma ELEGIDA: el elemento quedará sin elegir." : ""} La toma queda anotada como descartada (con su semilla y prompt) y la próxima ejecución de la etapa generará otra si hace falta.`,
-      ok: "🗑️ Borrar", tono: "mal" });
+      ok: "Borrar", tono: "mal" });
     if (ok === null) return;
     try {
       await api("POST", `/api/proyectos/${encodeURIComponent(datos.slug)}/borrar`, { estilo: datos.estilo?.id, clave, tomas: [toma] });
-      avisar(`🗑️ ${clave}: borrada la toma ${toma}`);
+      avisar(`${clave}: borrada la toma ${toma}`);
       await recargarProyecto();
       refrescarVisor();
     } catch (e) { avisar(e.message, true); }
@@ -1007,10 +1401,10 @@ document.addEventListener("click", async (ev) => {
   const bs = ev.target.closest("[data-borrar-salida]");
   if (bs) {
     const ruta = bs.dataset.borrarSalida;
-    if ((await preguntar({ titulo: "🗑️ Borrar del disco", texto: `Se borra ${ruta} para siempre (no va a la papelera). Se puede volver a generar con su botón.`, ok: "🗑️ Borrar", tono: "mal" })) === null) return;
+    if ((await preguntar({ titulo: "Borrar del disco", texto: `Se borra ${ruta} para siempre (no va a la papelera). Se puede volver a generar con su botón.`, ok: "Borrar", tono: "mal" })) === null) return;
     try {
       await api("DELETE", `/api/proyectos/${encodeURIComponent(datos.slug)}/salida?ruta=${encodeURIComponent(ruta)}`);
-      avisar(`🗑️ Borrado ${ruta}`);
+      avisar(`Borrado ${ruta}`);
       await recargarProyecto();
     } catch (e) { avisar(e.message, true); }
     return;
@@ -1058,11 +1452,11 @@ function leerFormCorto(f) {
 function pintarCorto(c) {
   if (vista.sub === "modelos") { c.innerHTML = modelosCortoHTML(); return; }
   const slug = datos.slug, o = opcionesCorto();
-  const form = formLanzar("Generar corto", "🚀", conEstilo(["corto", "--proyecto", slug]),
-    ["formato_corto", "tomas_imagen", "tomas_video", "modelos", "escalador_corto", "perfil"], "▶ Generar corto",
-    { etapa: "corto", desc: `Todas las etapas seguidas en la variante ${datos.estilo?.nombre || ""}, solo lo que falte, y el montaje al final.` });
-  c.innerHTML = `<div class="intro">${INTRO.corto}</div>
-    <section class="paso-bloque corto" style="--c:${GRUPOS[0].color}">
+  const form = formLanzar("Generar el corto entero", conEstilo(["corto", "--proyecto", slug]),
+    ["formato_corto", "tomas_imagen", "tomas_video", "modelos", "escalador_corto", "perfil"], "Generar",
+    { etapa: "corto", desc: "Hace seguidos todos los pasos que falten y lo monta al final." });
+  c.innerHTML = `${ayudaHTML(INTRO.corto)}
+    <section class="paso-bloque corto">
       <div class="lanzador">${form}</div>
       <div class="corto-plan" id="corto-plan"><p class="suave pequeño">🔎 Calculando qué hará cada paso…</p></div>
       <div class="resultados"><div class="resultados-cab"><span class="rc-tit" id="corto-tit">Progreso por etapas</span></div><div id="corto-registro"></div></div>

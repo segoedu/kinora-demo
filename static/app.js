@@ -65,9 +65,12 @@ function reloj(s) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
 }
-const etiquetaDuracion = (f) => (f.duracion_s != null ? `<span class="dur" title="Duración">⏱ ${reloj(f.duracion_s)}</span>` : "");
+const etiquetaDuracion = (f) => (f.duracion_s != null ? `<span class="dur" title="Duración">${reloj(f.duracion_s)}</span>` : "");
 const chip = (txt, cls = "", titulo = "") => `<span class="chip ${esc(cls)}" ${titulo ? `title="${esc(titulo)}"` : ""}>${esc(txt)}</span>`;
-const ESTADO_TRABAJO = { en_curso: "⏳ en curso", ok: "✔ terminado", error: "✖ falló", cancelado: "⏹ cancelado" };
+const ESTADO_TRABAJO = { en_curso: "En curso", ok: "Terminado", error: "Falló", cancelado: "Cancelado" };
+/* desplegable de máquinas: un punto delante del nombre dice si está encendida, a medias o apagada */
+const puntoMaq = (nombre) => ({ encendida: "🟢", parcial: "🟡" }[INFRA.find((x) => x.nombre === nombre)?.estado] || "⚪");
+const maqSel = (def) => `<select name="perfil" aria-label="Máquina" title="🟢 encendida · 🟡 a medias · ⚪ apagada">${CFG.perfiles.map((x) => `<option value="${esc(x)}" ${x === def ? "selected" : ""}>${puntoMaq(x)} ${esc(x)}</option>`).join("")}</select>`;
 const icono = (id, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const nombreEstilo = (id) => CFG?.estilos.find((e) => e.id === id)?.nombre || id;
 
@@ -82,73 +85,49 @@ function hace(t) {
   return f(Math.round(s / (86400 * 30)), "mes", "meses");
 }
 
-/* contadores con iconos: ⭐ elegidas · ✔ hechas sin elegir · ✖ descartadas · ⚠ errores */
-function contadores(res, esperado) {
-  if (!res) return '<span class="suave pequeño">sin empezar</span>';
-  const el = res.elegidas || 0, hechas = res.hecha || 0, sinElegir = Math.max(0, hechas - el);
-  const partes = [];
-  partes.push(`<span class="cnt el" title="${ESTADOS.elegida[2]}">⭐ ${el}${esperado ? `<span class="tot">/${esperado}</span>` : ""}</span>`);
-  if (sinElegir) partes.push(`<span class="cnt he" title="${ESTADOS.hecha[2]}">✔ ${sinElegir}</span>`);
-  if (res.descartada) partes.push(`<span class="cnt de" title="${ESTADOS.descartada[2]}">✖ ${res.descartada}</span>`);
-  if (res.error) partes.push(`<span class="cnt er" title="${ESTADOS.error[2]}">⚠ ${res.error}</span>`);
-  const enc = (res.encolada || 0) + (res.pendiente || 0);
-  if (enc) partes.push(`<span class="cnt cu" title="${ESTADOS.encolada[2]}">⏳ ${enc}</span>`);
-  return partes.join("");
+/* recuento de las tomas de una etapa, en palabras: elegidas, alternativas (hechas sin elegir), descartadas, errores y en cola */
+function recuento(res, esperado) {
+  if (!res) return "sin empezar";
+  const el = res.elegidas || 0, otras = Math.max(0, (res.hecha || 0) - el), enc = (res.encolada || 0) + (res.pendiente || 0);
+  const n = (x, uno, varios, k) => (x ? `<span title="${esc(ESTADOS[k][2])}">${x} ${x === 1 ? uno : varios}</span>` : "");
+  return [`<span title="${esc(ESTADOS.elegida[2])}">${el}${esperado ? ` de ${esperado}` : ""} ${(esperado || el) === 1 ? "elegida" : "elegidas"}</span>`,
+    n(otras, "alternativa", "alternativas", "hecha"), n(res.descartada, "descartada", "descartadas", "descartada"),
+    res.error ? `<span class="estado-rojo" title="${esc(ESTADOS.error[2])}">${res.error} con error</span>` : "",
+    n(enc, "en cola", "en cola", "encolada")].filter(Boolean).join(" · ");
 }
 
-function barra(el, total) {
-  if (!total) return "";
-  const pct = Math.min(100, Math.round((100 * el) / total));
-  return `<div class="progreso ${pct === 100 ? "lleno" : ""}" title="${el} de ${total} elegidos"><span style="width:${pct}%"></span></div>`;
+/* en qué punto está el proyecto, en una frase */
+function fraseEstado(prog) {
+  const nombre = (e) => esc(PASOS.find((x) => x.etapa === e)?.nombre || e);
+  if (prog.en_curso) return `Trabajando en ${nombre(prog.en_curso)}`;
+  return prog.siguiente ? `Siguiente: <strong>${nombre(prog.siguiente)}</strong>` : "Corto terminado";
 }
 
-/* barra de estado del proyecto: un tramo por paso del proceso (compacta en las fichas de la portada) */
-function barraEstado(prog, slug, compacta = false) {
+/* barra de estado: un tramo por paso del proceso; el detalle de cada paso, al pasar el ratón */
+function barraEstado(prog) {
   if (!prog) return "";
-  const tramos = prog.pasos.map((p) => {
-    const paso = PASOS.find((x) => x.etapa === p.etapa) || { nombre: p.etapa, icono: "•", grupo: "video", pestaña: "resumen" };
-    const color = GRUPOS.find((g) => g.id === paso.grupo)?.color || "var(--acento)";
+  return `<span class="tramos">${prog.pasos.filter((p) => p.aplica).map((p) => {
     const pct = p.total ? Math.round((100 * p.listos) / p.total) : 0;
-    const st = !p.aplica ? "na" : p.opcional && pct < 100 ? "opcional" : pct >= 100 ? "completo" : pct > 0 ? "parcial" : "pendiente";
-    const cls = [`s-${st}`, p.etapa === prog.siguiente ? "actual" : "", p.etapa === prog.en_curso ? "curso" : ""].join(" ");
-    const cnt = !p.aplica ? (p.nota || "no aplica") : p.opcional ? `opcional · ${p.listos}/${p.total}`
-      : `${p.listos}/${p.total}${p.nota && p.etapa === "montaje" ? ` · ${p.nota}` : ""}`;
-    const titulo = `${paso.icono} ${paso.nombre}: ${p.aplica ? `${p.listos} de ${p.total} listos` : p.nota || "no aplica"}${p.opcional ? ` (${p.nota}; no cuenta para el porcentaje)` : ""}`
-      + (p.etapa === prog.en_curso ? " · ⏳ en curso" : p.etapa === prog.siguiente ? " · 📍 siguiente paso" : "");
-    const barra = `<div class="tr-barra"><span style="width:${st === "na" ? 0 : Math.max(pct, 0)}%"></span></div>`;
-    if (compacta) return `<span class="tramo ${cls}" style="--c:${color}" title="${esc(titulo)}">${barra}</span>`;
-    return `<a class="tramo ${cls}" style="--c:${color}" href="#/p/${encodeURIComponent(slug)}/${paso.pestaña}${paso.sub ? "." + paso.sub : ""}" title="${esc(titulo)}">
-      ${barra}<div class="tr-ic">${st === "completo" ? "✔" : paso.icono}</div>
-      <div class="tr-nom">${esc(paso.nombre)}</div><div class="tr-cnt">${esc(cnt)}</div>
-      ${p.etapa === prog.en_curso ? '<div class="tr-marca curso">⏳ en curso</div>' : p.etapa === prog.siguiente ? '<div class="tr-marca">📍 estás aquí</div>' : ""}</a>`;
-  }).join("");
-  const sig = prog.pasos.find((p) => p.etapa === prog.siguiente), psig = PASOS.find((x) => x.etapa === prog.siguiente);
-  const frase = prog.en_curso
-    ? `⏳ Trabajando en <b>${esc(PASOS.find((x) => x.etapa === prog.en_curso)?.nombre || prog.en_curso)}</b>`
-    : sig ? `📍 Siguiente: <b>${psig.icono} ${esc(psig.nombre)}</b> · ${sig.listos} de ${sig.total} listos`
-    : "🎉 Corto terminado";
-  if (compacta) return `<div class="estado-mini"><div class="em-cab"><b>${prog.porcentaje} %</b><span>${frase}</span></div><div class="tramos">${tramos}</div></div>`;
-  return `<div class="estado-proy"><div class="ep-cab">
-      <div class="ep-pct" style="--p:${prog.porcentaje}"><span>${prog.porcentaje}<small>%</small></span></div>
-      <div class="ep-texto"><div class="ep-frase">${frase}</div>
-        <div class="suave pequeño">Cada tramo es un paso del proceso: se llena según los elementos que pide el guion y ya tienen una versión
-          hecha (elegida o la que se usaría). Pulsa un tramo para ir a su pestaña.</div></div>
-      ${sig && !prog.en_curso ? `<a class="boton" href="#/p/${encodeURIComponent(slug)}/${psig.pestaña}${psig.sub ? "." + psig.sub : ""}">Ir a ${esc(psig.nombre)} →</a>` : ""}</div>
-    <div class="tramos">${tramos}</div></div>`;
+    const cls = [p.opcional ? "opcional" : "", p.etapa === prog.siguiente ? "actual" : "", p.etapa === prog.en_curso ? "curso" : ""].join(" ");
+    const titulo = `${PASOS.find((x) => x.etapa === p.etapa)?.nombre || p.etapa}: ${p.listos} de ${p.total}${p.opcional ? " (opcional)" : ""}`
+      + (p.etapa === prog.en_curso ? " · en curso" : p.etapa === prog.siguiente ? " · siguiente paso" : "");
+    return `<span class="tramo ${cls}" title="${esc(titulo)}"><i style="width:${pct}%"></i></span>`;
+  }).join("")}</span>`;
 }
-
-const LEYENDA = `<div class="leyenda">${["elegida", "hecha", "descartada", "error"].map((k) =>
-  `<span title="${esc(ESTADOS[k][2])}">${ESTADOS[k][0]} ${ESTADOS[k][1]}</span>`).join("")}</div>`;
 
 // ---------------------------------------------------------------------- router
 async function router() {
   generacion++;
   const partes = (location.hash.slice(1) || "/").split("/").filter(Boolean).map(decodeURIComponent);
-  const menu = partes[0] === "trabajos" || partes[0] === "t" ? "trabajos" : ["servidores", "infra"].includes(partes[0]) ? "servidores" : partes[0] === "nube" ? "nube" : "proyectos";
-  document.querySelectorAll("[data-menu]").forEach((a) => a.classList.toggle("activo", a.dataset.menu === menu));
+  const menu = partes[0] === "trabajos" || partes[0] === "t" ? "trabajos" : ["servidores", "infra"].includes(partes[0]) ? "servidores" : partes[0] === "api" ? "api" : "proyectos";
+  document.querySelectorAll("[data-menu]").forEach((a) => {
+    a.classList.toggle("activo", a.dataset.menu === menu);
+    if (a.dataset.menu === menu) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  $("#nube-boton").hidden = partes.length > 0;  // la nube se abre desde la lista de proyectos
   // si la vista tarda (primera lectura del disco, consulta a las máquinas), un indicador en vez de la página anterior quieta
   const app = $("#app"), antes = app.firstElementChild, gen = generacion;
-  const texto = menu === "trabajos" ? "Cargando trabajos…" : menu === "servidores" ? "Consultando los servidores…" : menu === "nube" ? "Consultando Dropbox…"
+  const texto = menu === "trabajos" ? "Cargando trabajos…" : menu === "servidores" ? "Consultando los servidores…" : partes[0] === "nube" ? "Consultando Dropbox…"
     : partes[0] === "p" ? "Abriendo el proyecto…" : "Cargando proyectos…";
   const espera = setTimeout(() => {
     if (gen === generacion && app.firstElementChild === antes) app.innerHTML = `<div class="cargando" role="status">${esc(texto)}</div>`;
@@ -167,6 +146,7 @@ async function router() {
     if (partes[0] === "t" && partes[1]) { TRAB_ABIERTOS.add(partes[1]); return await vistaTrabajos(); }  // enlaces antiguos
     if (partes[0] === "servidores" || partes[0] === "infra") return await vistaInfra();
     if (partes[0] === "nube") return await vistaNube();
+    if (partes[0] === "api") return vistaAPI(partes[1]);
     return await vistaInicio();
   } catch (e) {
     $("#app").innerHTML = `<div class="banda error">${esc(e.message)}</div>`;
@@ -175,6 +155,33 @@ async function router() {
   }
 }
 window.addEventListener("hashchange", router);
+
+/* modo claro u oscuro (se recuerda en este navegador) */
+function ponerTema(t) {
+  const claro = t === "claro", b = $("#tema-boton");
+  document.documentElement.dataset.tema = claro ? "claro" : "oscuro";
+  b.innerHTML = icono(claro ? "luna" : "sol");
+  b.title = claro ? "Pasar a modo oscuro" : "Pasar a modo claro";
+  b.setAttribute("aria-label", b.title);
+}
+ponerTema(document.documentElement.dataset.tema);
+$("#tema-boton").addEventListener("click", () => {
+  const t = document.documentElement.dataset.tema === "claro" ? "oscuro" : "claro";
+  localStorage.setItem("orq.tema", t);
+  ponerTema(t);
+});
+
+/* menú lateral: abierto o encogido (se recuerda en este navegador) */
+function menuLateral(abierto) {
+  document.body.classList.toggle("lat-cerrada", !abierto);
+  $("#lat-boton").setAttribute("aria-expanded", String(abierto));
+}
+menuLateral(localStorage.getItem("orq.menu") !== "cerrado");
+$("#lat-boton").addEventListener("click", () => {
+  const abrir = document.body.classList.contains("lat-cerrada");
+  localStorage.setItem("orq.menu", abrir ? "abierto" : "cerrado");
+  menuLateral(abrir);
+});
 
 /* static/ se lee siempre del disco, pero el Python solo al arrancar: avisar si el servidor se ha quedado atrás */
 async function comprobarVersion() {
@@ -191,37 +198,68 @@ document.addEventListener("click", (ev) => {  // fichas: abrir el proyecto en la
 }, true);
 
 // ------------------------------------------------------------- vista: inicio
+/* la cartelera: cómo se ordenan las películas y si se enseña debajo su avance (se recuerda en este navegador) */
+const ORDENES = {
+  recientes: ["Más recientes", (a, b) => b.dataset.fecha - a.dataset.fecha],
+  antiguas: ["Más antiguas", (a, b) => a.dataset.fecha - b.dataset.fecha],
+  titulo: ["Título, de la A a la Z", (a, b) => a.dataset.titulo.localeCompare(b.dataset.titulo, "es")],
+  avance: ["Más terminadas", (a, b) => b.dataset.avance - a.dataset.avance || b.dataset.fecha - a.dataset.fecha],
+  duracion: ["Más largas", (a, b) => b.dataset.duracion - a.dataset.duracion || b.dataset.fecha - a.dataset.fecha],
+};
+const ordenElegido = () => { const o = localStorage.getItem("orq.orden"); return ORDENES[o] ? o : "recientes"; };
+const verAvances = () => localStorage.getItem("orq.avances") === "si";
+const datosOrden = (titulo, fecha, avance, duracion) => `data-titulo="${esc(titulo)}" data-fecha="${+fecha || 0}" data-avance="${avance}" data-duracion="${+duracion || 0}"`;
+function ordenarCartelera() {
+  const caja = $("#app .fichas");
+  if (caja) caja.append(...[...caja.querySelectorAll(":scope > .ficha")].sort(ORDENES[ordenElegido()][1]));
+}
+document.addEventListener("change", (ev) => {
+  if (!ev.target.matches("[data-orden]")) return;
+  localStorage.setItem("orq.orden", ev.target.value);
+  ordenarCartelera();
+});
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-avances]");
+  if (!b) return;
+  const ver = !verAvances();
+  localStorage.setItem("orq.avances", ver ? "si" : "no");
+  b.setAttribute("aria-checked", String(ver));
+  $("#app .fichas").classList.toggle("solo-carteles", !ver);
+});
+
 async function vistaInicio() {
   vista = { tipo: "inicio" };
   const lista = await api("GET", "/api/proyectos");
   const tarjetas = lista.map((p) => {
-    const filas = PASOS.filter((s) => p.resumen && p.resumen[s.etapa]).map((s) =>
-      `<div class="fila-etapa"><span>${s.icono} ${esc(s.nombre)}</span><span>${contadores(p.resumen[s.etapa])}</span></div>`).join("");
-    const nvid = (p.variantes || []).reduce((n, v) => n + v.videos, 0);
-    const vs = p.variantes || [], varias = vs.length > 1;  // las filas por variante, solo si se añadió alguna
+    const vs = p.variantes || [], nvid = vs.reduce((n, v) => n + v.videos, 0);
     const trab = (v) => p.trabajo && p.trabajo.estilo === v.id;
-    const variantes = !varias ? "" : vs.map((v) => `<div class="var-fila ${trab(v) ? "trabajando" : ""}" data-ir-estilo="${esc(p.slug)}|${esc(v.id)}" title="Abrir la variante ${esc(v.nombre)}${trab(v) ? " · ⏳ trabajando ahora" : ""}">
-        <div class="var-fila-cab">🎨 ${esc(v.nombre)}${v.principal ? ' <span class="suave">★</span>' : ""}</div>${barraEstado(v.progreso, p.slug, true)}</div>`).join("");
-    return `<a class="ficha" href="#/p/${encodeURIComponent(p.slug)}">
-      <div class="portada">${p.portada ? `<img loading="lazy" src="${urlMini(p.slug, p.portada, 480)}" alt="">` : `<span>${p.tiene_guion ? "🖼️ sin imágenes aún" : "📝 sin guion aún"}</span>`}
-        ${p.trabajo ? '<span class="sello curso">⏳ trabajando</span>' : ""}${nvid ? `<span class="sello">🎬 ${nvid} vídeo${nvid > 1 ? "s" : ""}</span>` : ""}</div>
+    const meta = [p.planos && `${p.escenas} escena${p.escenas === 1 ? "" : "s"}`, p.planos && `${p.planos} planos`,
+      nvid && `${nvid} vídeo${nvid > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+    const filas = vs.map((v) => `<div class="fi-var ${trab(v) ? "trabajando" : ""}" data-ir-estilo="${esc(p.slug)}|${esc(v.id)}"
+        title="Abrir en ${esc(v.nombre)}${v.principal ? " (estilo principal)" : ""}">
+        <span class="fi-nom">${esc(v.nombre)}</span><b>${v.progreso.porcentaje} %</b>${barraEstado(v.progreso)}${v.progreso.siguiente || v.progreso.en_curso ? `<span class="fi-est">${fraseEstado(v.progreso)}</span>` : ""}</div>`).join("");
+    const pendiente = p.tiene_guion ? "" : p.encargo?.fase === "propuesta" ? "Propuesta del guionista por confirmar" : "Falta escribir el guion";
+    return `<a class="ficha" href="#/p/${encodeURIComponent(p.slug)}" ${datosOrden(p.titulo || p.slug, p.creado, Math.max(0, ...vs.map((v) => v.progreso.porcentaje)), p.duracion_objetivo_s)}>
+      <div class="portada ${p.tiene_guion ? "" : "toca"} ${nvid ? "" : "sin-estrenar"}">${p.portada ? `<img loading="lazy" src="${urlMini(p.slug, p.portada, 640)}" alt="">` : icono(p.tiene_guion ? "fotogramas" : "guion", "po-falta")}
+        ${p.trabajo ? '<span class="sello curso">Trabajando</span>' : p.error ? `<span class="sello">${icono("aviso")}El guion tiene errores</span>` : nvid ? "" : `<span class="sello prox" title="Aún no tiene ningún vídeo montado">${icono("entrada")}Próximamente</span>`}<div class="po-rot"><small>Kinora presenta</small><h3>${esc(p.titulo || p.slug)}</h3>${meta || vs.length ? `<p class="po-cred"><span>${esc(meta)}</span><span>${esc(vs.map((v) => v.nombre.replace(/\s*\(.*\)/, "").replace(" / ", "/")).join(" · "))}</span></p>` : ""}</div></div>
       <div class="ficha-cuerpo">
-        <div class="titulo-fila"><h3>${esc(p.titulo || p.slug)}</h3><i class="creado" title="${esc(hora(p.creado))}">creado ${esc(hace(p.creado))}</i></div>
-        <div class="suave pequeño">${esc(p.slug)}</div>
-        <div class="fila chips">
-          ${varias ? chip(`🎨 ${vs.length} variantes de estilo`) : vs[0] ? chip("🎨 " + vs[0].nombre, trab(vs[0]) ? "trabajando" : "") : ""}
-          ${p.planos ? chip(`🎬 ${p.escenas} esc. · ${p.planos} planos`) : ""}
-          ${p.duracion_objetivo_s ? chip(`⏱ ${p.duracion_objetivo_s} s`) : ""}
-          ${p.tiene_guion ? "" : p.encargo?.fase === "propuesta" ? chip("🧭 propuesta por confirmar", "pendiente") : chip("sin guion", "pendiente")}${p.error ? chip("guion con errores", "error") : ""}
-        </div>
-        ${varias ? `<div class="var-filas">${variantes}</div>` : barraEstado(p.progreso, p.slug, true)}
-        ${filas && !varias ? `<div class="etapas">${filas}</div>` : ""}
+        <p class="fi-meta" title="${esc(p.slug)} · creado el ${esc(hora(p.creado))}"><span>Creado ${esc(hace(p.creado))}</span>${p.duracion_objetivo_s ? `<span title="Duración">${icono("trabajos")}${p.duracion_objetivo_s} s</span>` : ""}</p>
+        ${p.error ? '<p class="fi-pend estado-rojo">El guion tiene errores</p>' : ""}
+        ${pendiente ? `<p class="fi-pend">${pendiente}</p>` : `<div class="fi-vars">${filas}</div>`}
       </div></a>`;
   }).join("");
+  const enPantalla = lista.find((p) => p.portada);
   $("#app").innerHTML = `
-    <div class="fila entre titulo-vista"><h1>Proyectos</h1><a class="boton" href="#/nuevo">＋ Nuevo proyecto</a></div>
-    <div class="fichas">${tarjetas || '<p class="vacio">No hay proyectos todavía.</p>'}</div>
-    ${LEYENDA}`;
+    <div class="titulo-vista proyector">
+      <div class="py-haz" aria-hidden="true">${enPantalla ? `<img src="${urlArchivo(enPantalla.slug, enPantalla.portada)}" alt="">` : ""}</div>
+      <svg class="bobina" viewBox="-82 -82 164 164" aria-hidden="true"><circle class="b-plato" r="78"/><circle class="b-eje" r="9"/><circle cy="-42" r="17"/><circle cy="42" r="17"/><circle cx="-42" r="17"/><circle cx="42" r="17"/></svg>
+      <i class="destello" aria-hidden="true"></i>
+      <div><h1>Proyectos</h1><p>De un relato a un cortometraje animado</p><a class="boton" href="#/nuevo">＋ Nuevo proyecto</a></div></div>
+    ${lista.length ? `<div class="cartelera">
+      <label class="ca-orden">${icono("orden")}<span>Ordenar</span><select data-orden>${Object.entries(ORDENES).map(([id, [n]]) => `<option value="${id}" ${id === ordenElegido() ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <button type="button" class="conmutador" role="switch" aria-checked="${verAvances()}" data-avances title="Enseña debajo de cada cartel cómo va la película">Ver avances<i aria-hidden="true"></i></button></div>` : ""}
+    <div class="fichas ${verAvances() ? "" : "solo-carteles"}">${tarjetas || '<p class="vacio">No hay proyectos todavía.</p>'}</div>`;
+  ordenarCartelera();
   pintarFuera();  // los que solo están en la nube llegan después (nube.js)
 }
 
@@ -252,13 +290,11 @@ function pintarDisponible() {
   const [color, txt] = on.length ? ["verde", `GPU lista: ${on.map((m) => m.nombre).join(", ")}`]
     : medio.length ? ["ambar", `${medio.map((m) => m.nombre).join(", ")} a medias`] : ["gris", "sin GPU"];
   el.innerHTML = `<span class="led ${color}"></span><span>${esc(txt)}</span>`;
-  el.title = INFRA.map((m) => `${m.nombre}: ${ESTADO_MAQ[m.estado][1]} — ${m.detalle}`).join("\n");
-  // los selectores de máquina de los formularios muestran el estado
+  el.title = "Ir a Servidores\n" + INFRA.map((m) => `${m.nombre}: ${ESTADO_MAQ[m.estado][1]} — ${m.detalle}`).join("\n");
+  // los selectores de máquina de los formularios muestran el estado: un piloto delante del nombre
   document.querySelectorAll("select[name=perfil]").forEach((sel) => {
-    for (const o of sel.options) {
-      const m = INFRA.find((x) => x.nombre === o.value);
-      if (m) o.textContent = `${o.value} · ${m.estado === "encendida" ? "🟢 encendida" : m.estado === "parcial" ? "🟡 a medias" : "⚪ apagada"}`;
-    }
+    if (!sel.closest("form.gen, form.lanzar")) return;
+    for (const o of sel.options) o.textContent = `${puntoMaq(o.value)} ${o.value}`;
     sel.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
@@ -270,19 +306,21 @@ async function sondearInfra() {
 
 const DIAG = {}; // nombre de máquina → { tid, abierto, modelos }: el diagnóstico sobrevive a los repintados
 
-function gpusHTML(m) {
-  const s = m.slurm;
-  if (!s) return "";
-  if (!s.vpn) return `<div class="gpus"><b class="gpu nula">🔒 Sin VPN: no se pueden consultar las GPUs libres</b></div>`;
-  if (!s.gpus) return `<div class="gpus"><b class="gpu nula">⚠ Slurm no respondió: ${esc(s.error || "")}</b></div>`;
-  return `<div class="gpus">${Object.entries(s.gpus).map(([t, [l, n]]) =>
-    `<b class="gpu ${l > 0 ? "libre" : "ocupada"}" title="${l} de ${n} GPU ${t.toUpperCase()} libres ahora en Slurm">🎮 ${t.toUpperCase()}: ${l}/${n} libres</b>`).join("")}</div>`;
-}
+/* un medidor de la máquina: icono, dato grande, qué es y, si toca, una barra con lo ocupado */
+const medidor = (ic, dato, que, pct = null, nivel = "", titulo = "") => `<div class="medidor ${nivel}" ${titulo ? `title="${esc(titulo)}"` : ""}>${icono(ic)}<div><b>${dato}</b><small>${que}</small></div>
+  ${pct == null ? "" : `<span class="me-barra"><i style="width:${pct}%"></i></span>`}</div>`;
+const nivelDe = (pct) => (pct >= 90 ? "rojo" : pct >= 75 ? "ambar" : "verde");
 
-/* tarjetas gráficas de la máquina (config.yaml → tarjetas), a simple vista */
-function tarjetasHTML(info) {
-  return (info.tarjetas || []).map((t) => `<span class="gpu-ficha" title="${t.n > 1 ? `${t.n} tarjetas ` : ""}${esc(t.gpu)} con ${t.vram_gb} GB de VRAM cada una">
-    <span class="gf-gpu">${t.n > 1 ? `<i>${t.n}×</i> ` : ""}${esc(t.gpu)}</span><span class="gf-vram">${t.vram_gb} GB VRAM</span></span>`).join("");
+/* tarjetas gráficas: las que tiene y cuánto queda libre (memoria si está encendida; tarjetas sin usar si son de Slurm) */
+function medidorGPU(m, info) {
+  const t = (info.tarjetas || [])[0], s = m.slurm, todas = (info.tarjetas || []).map((x) => `${x.n > 1 ? `${x.n} × ` : ""}${x.gpu} (${x.vram_gb} GB de memoria)`).join(" · ");
+  const r = [];
+  if (m.vram_total_gb) r.push(medidor("gpu", `${m.vram_libre_gb} GB libres`, `de ${m.vram_total_gb} GB de memoria gráfica`, Math.round(100 - (100 * m.vram_libre_gb) / m.vram_total_gb), "verde", `${m.gpu || ""}\n${todas}`));
+  else if (t) r.push(medidor("gpu", (info.tarjetas || []).map((x) => `${x.n > 1 ? `${x.n} × ` : ""}${x.vram_gb} GB`).join(" · "), "de memoria gráfica", null, "", todas));
+  if (s && !s.vpn) r.push(medidor("varios", "Sin VPN", "no se ven las GPU libres", null, "nulo"));
+  else if (s && !s.gpus) r.push(medidor("varios", "Sin respuesta", esc(s.error || "Slurm no contesta"), null, "nulo"));
+  else if (s) for (const [n, [l, tot]] of Object.entries(s.gpus)) r.push(medidor("varios", `${l} de ${tot} libres`, `GPU ${esc(n.toUpperCase())} ahora mismo`, Math.round((100 * (tot - l)) / tot), l ? "verde" : "rojo"));
+  return r.join("");
 }
 
 /* espacio en disco de la máquina (donde están ComfyUI y sus modelos): se pide aparte para no frenar el estado */
@@ -299,17 +337,12 @@ async function cargarDisco(nombre, forzar = false) {
   try {
     const d = await api("GET", `/api/infra/${encodeURIComponent(nombre)}/disco${forzar ? "?forzar=true" : ""}`);
     const pct = Math.round((100 * d.usado_b) / d.total_b);
-    const nivel = pct >= 90 ? "rojo" : pct >= 75 ? "ambar" : "verde";
     const tip = `Disco de ${d.montaje} (${d.sistema}): ${bytesTxt(d.usado_b)} usados de ${bytesTxt(d.total_b)} (${pct} %), ` +
       `${bytesTxt(d.libre_b)} libres${d.modelos_b != null ? ` · modelos de ComfyUI: ${bytesTxt(d.modelos_b)}` : ""}` +
       `${CFG.perfiles_info[nombre]?.tipo === "slurm" ? " · disco compartido con el resto de usuarios" : ""}`;
-    html = `<span class="disco-ficha ${nivel}" title="${esc(tip)}"><span class="df-ic">💾 Disco</span>
-      <span class="df-dato"><b>${bytesTxt(d.libre_b)}</b> libres de ${bytesTxt(d.total_b)}
-        <span class="df-barra"><i style="width:${pct}%"></i></span><span class="df-pct">${pct} %</span></span></span>
-      ${d.modelos_b != null ? `<span class="disco-modelos suave pequeño" title="Lo que ocupan los modelos en ${esc(d.montaje)}/…/ComfyUI/models">modelos: ${bytesTxt(d.modelos_b)}</span>` : ""}`;
+    html = medidor("disco", `${bytesTxt(d.libre_b)} libres`, `de ${bytesTxt(d.total_b)}${d.modelos_b != null ? ` · ${bytesTxt(d.modelos_b)} en modelos` : ""}`, pct, nivelDe(pct), tip);
   } catch (e) {
-    html = `<span class="disco-ficha nulo" title="${esc(e.message)}"><span class="df-ic">💾 Disco</span><span class="df-dato suave">${esc(
-      /VPN/.test(e.message) ? "sin VPN" : /parado/.test(e.message) ? "servidor parado" : "no disponible")}</span></span>`;
+    html = medidor("disco", "Disco", /VPN/.test(e.message) ? "sin VPN" : /parado/.test(e.message) ? "se ve al encenderla" : "no disponible", null, "nulo", e.message);
   }
   DISCO[nombre] = html;
   if (caja()) caja().innerHTML = html;
@@ -318,125 +351,120 @@ async function cargarDisco(nombre, forzar = false) {
 async function lanzarDiagnostico(nombre) {
   try {
     const t = await api("POST", "/api/trabajos", { argv: ["doctor", "--perfil", nombre] });
-    DIAG[nombre] = { tid: t.id, abierto: true, modelos: null };
+    DIAG[nombre] = { tid: t.id };
     enCursoAntes.add(t.id);
     sondearTrabajos();
     pintarDiagnostico(nombre);
   } catch (e) { avisar(e.message, true); }
 }
 
+/* lo que escribe «orq doctor», como lista de comprobaciones: ✓ bien, ✗ mal, · aviso */
+function comprobacionesHTML(texto) {
+  return texto.split("\n").map((l) => /^\s*([✓✗·–])\s+(.*)$/.exec(l)).filter(Boolean).map(([, s, t]) => {
+    const [, nombre, det] = /^([^:]+)(?::\s*(.*))?$/.exec(t) || [0, t, ""], cls = { "✓": "ok", "✗": "mal" }[s] || "nota";
+    return `<li class="${cls}"><span class="co-ic" role="img" aria-label="${{ ok: "bien", mal: "falla", nota: "aviso" }[cls]}">${{ ok: "✓", mal: "✕", nota: "!" }[cls]}</span><span><b>${esc(nombre)}</b>${det ? `<small>${esc(det)}</small>` : ""}</span></li>`;
+  }).join("");
+}
 function pintarDiagnostico(nombre) {
-  const det = document.querySelector(`[data-diag="${nombre}"]`), d = DIAG[nombre];
-  if (!det || !d?.tid) return;
-  const pre = det.querySelector("pre"), rep = det.querySelector("[data-diagnostico]");
-  pre.hidden = false;
-  rep.hidden = true;
-  if (d.modelos) det.querySelector(".modelos-inst").innerHTML = d.modelos;
+  const caja = document.querySelector(`[data-diag="${nombre}"]`), d = DIAG[nombre];
+  if (!caja || !d?.tid) return;
+  caja.innerHTML = `<div class="pm-cab"><p class="di-res">Comprobando…</p><button type="button" class="mini sec" data-diagnostico="${esc(nombre)}" hidden>Repetir</button></div>
+    <ul class="comprob"></ul><details class="di-log"><summary>Ver el registro completo</summary><pre class="log diag"></pre></details>`;
+  const pre = caja.querySelector("pre"), res = caja.querySelector(".di-res");
   seguirLog(d.tid, pre, 0, (r) => {
+    caja.querySelector(".comprob").innerHTML = comprobacionesHTML(pre.textContent);
     if (r.estado === "en_curso") return;
-    rep.hidden = false;
-    if (!d.modelos) cargarModelosInstalados(nombre);
+    const mal = caja.querySelectorAll(".comprob .mal").length, notas = caja.querySelectorAll(".comprob .nota").length;
+    res.innerHTML = mal ? `<b class="estado-rojo">${mal === 1 ? "Hay 1 problema" : `Hay ${mal} problemas`}</b>` : r.estado === "ok" ? `<b class="estado-verde">Todo en orden</b>${notas ? ` · ${notas} aviso${notas > 1 ? "s" : ""}` : ""}` : '<b class="estado-rojo">No se pudo terminar</b>';
+    caja.querySelector("[data-diagnostico]").hidden = false;
   });
 }
 
-/* tras el diagnóstico: los grupos de modelos de models.lock.yaml que hay en la máquina, en cajitas */
+/* los grupos de modelos de models.lock.yaml que hay en la máquina: una fila por modelo; archivos y licencia, al abrirla */
+const ICONO_GRUPO = { imagen: "fotogramas", musica: "audio", voz: "voz", voz_qwen: "voz", asr: "voz", video_ltx: "video", video_wan: "video", acabado: "acabado" };
 async function cargarModelosInstalados(nombre) {
-  const caja = () => document.querySelector(`[data-diag="${nombre}"] .modelos-inst`);
-  if (caja()) caja().innerHTML = '<p class="suave pequeño">Buscando los modelos instalados…</p>';
-  let html;
+  const caja = () => document.querySelector(`[data-modelos="${nombre}"]`);
+  if (!caja()) return;
+  if (!MODINST[nombre]) caja().innerHTML = '<p class="pm-espera">Mirando qué hay instalado…</p>';
   try {
-    const r = await api("GET", `/api/infra/${encodeURIComponent(nombre)}/modelos`);
-    const EST = { completo: ["ok", "✔ instalado"], incompleto: ["pendiente", "◐ incompleto"], falta: ["descartada", "— no instalado"],
-      sin_comprobar: ["descartada", "? sin comprobar"] };
-    const n = r.grupos.filter((g) => g.estado === "completo").length;
-    html = `<div class="mi-cab"><span class="etq-sec">Modelos instalados</span><span class="suave pequeño">${n} de ${r.grupos.length} grupos completos
-        · según <code>models.lock.yaml</code></span></div>
-      <div class="mi-rejilla">${r.grupos.map((g) => {
-        const info = GRUPOS_MODELOS[g.grupo] || { n: g.grupo, uso: "", icono: "📦", grupo: "video" };
-        const color = GRUPOS.find((x) => x.id === info.grupo)?.color || "#777";
-        const [cls, txt] = EST[g.estado] || ["", g.estado];
-        const faltan = g.archivos.filter((a) => a.instalado === false);
-        return `<div class="mi-caja ${g.estado}" style="--c:${color}">
-          <div class="mi-tit"><span class="mi-ic">${info.icono}</span><b>${esc(info.n)}</b></div>
-          <div class="suave pequeño">${esc(info.uso)}</div>
-          <div class="fila chips">${chip(txt, cls)}${chip(`💾 ${g.gb} GB`)}${chip(`${g.archivos.length} archivo${g.archivos.length > 1 ? "s" : ""}`)}</div>
-          ${faltan.length ? `<div class="pequeño mi-faltan">Faltan: ${faltan.map((a) => esc(a.ruta.split("/").pop())).join(", ")}</div>` : ""}
-          <div class="mi-lic" title="Licencia">${esc(g.licencia)}</div></div>`;
+    const gs = (await api("GET", `/api/infra/${encodeURIComponent(nombre)}/modelos`)).grupos;
+    const EST = { completo: ["ok", "Instalado"], incompleto: ["nota", "Incompleto"], falta: ["no", "No instalado"], sin_comprobar: ["no", "Sin comprobar"] };
+    const hay = gs.filter((g) => g.estado === "completo"), max = Math.max(...gs.map((g) => g.gb)), total = Math.round(hay.reduce((s, g) => s + g.gb, 0));
+    MODINST[nombre] = `<div class="pm-cab"><p><b>${hay.length === gs.length ? "Todo instalado" : `${hay.length} de ${gs.length} instalados`}</b> · ${total} GB en total</p></div>
+      <div class="mis">${gs.map((g) => {
+        const info = GRUPOS_MODELOS[g.grupo] || { n: g.grupo, uso: "" }, [cls, txt] = EST[g.estado] || ["no", g.estado];
+        return `<details class="mi ${cls}"><summary>${icono(ICONO_GRUPO[g.grupo] || "disco")}<span class="mi-n"><b>${esc(info.n)}</b><small>${esc(info.uso)}</small></span>
+          <span class="mi-gb" title="Lo que ocupa"><i style="width:${Math.max(3, Math.round((100 * g.gb) / max))}%"></i><span>${String(g.gb).replace(".", ",")} GB</span></span><span class="mi-est" title="${txt}">${cls === "ok" ? "✓" : txt}</span></summary>
+          <div class="mi-mas"><ul>${g.archivos.map((x) => `<li class="${x.instalado === false ? "falta" : ""}">${esc(x.ruta)}${x.instalado === false ? " · falta" : ""}</li>`).join("")}</ul><p>Licencia: ${esc(g.licencia)}</p></div></details>`;
       }).join("")}</div>`;
   } catch (e) {
-    html = `<p class="suave pequeño">📦 No se pudieron listar los modelos: ${esc(e.message)}</p>`;
+    delete MODINST[nombre];
+    if (caja()) caja().innerHTML = `<p class="pm-vacio">${icono("disco")}${/no responde|encend/i.test(e.message) ? "Enciende la máquina para ver qué modelos tiene." : esc(e.message)}</p>`;
+    return;
   }
-  DIAG[nombre] = { ...(DIAG[nombre] || {}), modelos: html };
-  if (caja()) caja().innerHTML = html;
+  if (caja()) caja().innerHTML = MODINST[nombre];
 }
+const MODINST = {}; // nombre → html de sus modelos (sobrevive a los repintados)
 
-/* ------------------------------------------------------------ Ollama de cada máquina (desplegable) */
-const OLL = {}; // nombre → { abierto, html }
+/* ------------------------------------------------------------ Ollama de cada máquina */
+const OLL = {}; // nombre → { html }
 
 function fechaCorta(seg) {
   return seg ? new Date(seg * 1000).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" }) : "";
 }
 
 async function cargarOllama(nombre, forzar = false) {
-  const caja = () => document.querySelector(`[data-ollama="${nombre}"] .oll-cuerpo`);
-  const resumen = () => document.querySelector(`[data-ollama="${nombre}"] .oll-resumen`);
-  if (caja()) caja().innerHTML = '<p class="suave pequeño">Consultando Ollama…</p>';
-  let html, res = "";
+  const caja = () => document.querySelector(`[data-ollama="${nombre}"]`);
+  if (!caja()) return;
+  if (!OLL[nombre]?.html) caja().innerHTML = '<p class="pm-espera">Consultando Ollama…</p>';
+  let html;
   try {
     const o = await api("GET", `/api/infra/${encodeURIComponent(nombre)}/ollama${forzar ? "?forzar=true" : ""}`);
-    const tipo = CFG.perfiles_info[nombre]?.tipo;
-    const servidor = o.sirviendo ? `<b class="estado-verde">🟢 sirviendo</b>${o.version_servidor ? ` · v${esc(o.version_servidor)}` : ""}`
-      : tipo === "jupyter" ? "⚪ parado · el guionista lo arranca al usarlo (con el servidor Jupyter encendido)"
-      : "⚪ parado · arranca con el job de ComfyUI al encender la máquina, en la misma GPU";
-    res = o.exe ? `v${esc(o.version || "?")} · ${o.modelos.length} modelo${o.modelos.length === 1 ? "" : "s"} · ${o.total_gb} GB${o.sirviendo ? " · 🟢" : ""}` : "no instalado";
-    const CABE = { si: ["ok", "cabe"], justo: ["pendiente", "justo"], no: ["error", "no cabe"] };
-    const filas = o.modelos.map((m) => {
-      const def = m.nombre === o.defecto, [cc, ct] = CABE[m.cabe];
-      return `<tr class="${def ? "defecto" : ""}">
-        <td><button class="estrella ${def ? "on" : ""}" data-oll-defecto="${esc(nombre)}|${esc(def ? "" : m.nombre)}"
-          title="${def ? "Es el modelo por defecto del guionista en esta máquina (pulsa para quitarlo)" : "Usar por defecto para el guionista en esta máquina"}">${def ? "★" : "☆"}</button></td>
-        <td><b>${esc(m.nombre)}</b>${o.en_memoria.includes(m.nombre) ? ' <span class="chip ok">en memoria</span>' : ""}</td>
-        <td>${esc(m.familia || "")}</td><td>${esc(m.parametros || "")}</td><td>${esc(m.cuantizacion || "")}</td>
-        <td class="num">${m.gb} GB</td><td><span class="chip ${cc}" title="GPU de ${o.vram_gb} GB">${ct}</span></td>
-        <td class="suave">${fechaCorta(m.modificado)}</td>
-        <td><button class="mini borrar" data-oll-borrar="${esc(nombre)}|${esc(m.nombre)}|${m.gb}" title="Borrar este modelo de la máquina (deshace la descarga)">🗑️</button></td></tr>`;
+    const trab = INFRA.find((x) => x.nombre === nombre)?.trabajo, ocupada = !!trab, alDia = o.version && o.ultima && o.version === o.ultima;
+    const arranque = CFG.perfiles_info[nombre]?.tipo === "jupyter" ? "Lo arranca el guionista al usarlo, con el servidor encendido" : "Arranca al encender la máquina, en la misma GPU";
+    const CABE = { si: ["ok", "Cabe en la GPU"], justo: ["nota", "Cabe justo"], no: ["mal", "No cabe: irá lento"] };
+    const fichas = o.modelos.map((m) => {
+      const def = m.nombre === o.defecto, [cc, ct] = CABE[m.cabe] || ["", ""];
+      const [familia, etq] = m.nombre.split(":");
+      return `<div class="ol ${def ? "defecto" : ""}"><div class="ol-cab"><b>${esc(familia)}${etq ? `<small>${esc(etq)}</small>` : ""}</b>
+          <button type="button" class="mini borrar" data-oll-borrar="${esc(nombre)}|${esc(m.nombre)}|${m.gb}" title="Borrar este modelo de la máquina" aria-label="Borrar ${esc(m.nombre)}">${icono("borrar")}</button></div>
+        <dl><div><dt>Ocupa</dt><dd>${String(m.gb).replace(".", ",")} GB</dd></div>${m.parametros ? `<div><dt>Parámetros</dt><dd>${esc(m.parametros)}</dd></div>` : ""}${m.cuantizacion ? `<div><dt>Compresión</dt><dd>${esc(m.cuantizacion)}</dd></div>` : ""}</dl>
+        <p class="ol-cabe ${cc}" title="GPU de ${o.vram_gb} GB. Cuenta el modelo y un contexto largo${m.modificado ? ` · descargado el ${fechaCorta(m.modificado)}` : ""}">${ct}${o.en_memoria.includes(m.nombre) ? " · cargado ahora" : ""}</p>
+        <button type="button" class="ol-def ${def ? "on" : ""}" aria-pressed="${def}" data-oll-defecto="${esc(nombre)}|${esc(def ? "" : m.nombre)}" title="${def ? "Pulsa para quitarlo" : "El guionista lo propondrá primero en esta máquina"}">${def ? "★ Por defecto" : "☆ Usar por defecto"}</button></div>`;
     }).join("");
-    const trab = INFRA.find((x) => x.nombre === nombre)?.trabajo;
-    const ocupada = !!trab, tareaOllama = trab?.cmd === "ollama";
-    const alDia = o.version && o.ultima && o.version === o.ultima;
-    const verTxt = !o.ultima ? "" : alDia ? '<i class="estado-verde">✓ al día</i>' : `<i class="oll-nueva">⬆ hay v${esc(o.ultima)}</i>`;
-    html = `<div class="oll-acciones">
-        <div class="oll-accion"><span class="etq-op">⬆ Programa</span>
-          <button class="${alDia ? "sec" : ""}" data-oll-actualizar="${esc(nombre)}" ${ocupada ? "disabled" : ""}
-            title="Descarga la última versión oficial y la instala en ~/.local de la máquina">${alDia ? "Reinstalar la última versión" : `Actualizar Ollama${o.ultima ? ` a v${esc(o.ultima)}` : ""}`}</button>
-          <small>${o.version ? `Ahora: v${esc(o.version)}` : "No instalado"}${o.ultima ? ` · última publicada: v${esc(o.ultima)}` : ""}</small></div>
-        <form class="oll-accion oll-descargar" data-oll-descargar="${esc(nombre)}"><span class="etq-op">⬇ Descargar un modelo</span>
-          <span class="fila"><input name="modelo" required placeholder="p. ej. qwen3:8b, gemma3:12b, gpt-oss:20b" pattern="[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)*(:[A-Za-z0-9_.\-]+)?" ${ocupada ? "disabled" : ""}>
-          <button ${ocupada ? "disabled" : ""}>Descargar</button></span>
-          <small>Nombre como en <a href="https://ollama.com/library" target="_blank" rel="noopener">ollama.com/library</a> (modelo:etiqueta). Comprueba antes que cabe en la GPU (${o.vram_gb} GB).</small></form>
-      </div>
-      ${tareaOllama ? `<div class="maq-log"><div class="pequeño">⏳ <code>${esc(trab.orden)}</code> · <a href="#/t/${trab.id}">ver en Trabajos →</a></div><pre class="log corto" data-log-ollama="${trab.id}|${esc(nombre)}"></pre></div>`
-        : ocupada ? `<p class="pequeño suave">⏳ Hay otro trabajo en esta máquina (<code>${esc(trab.orden)}</code>): espera a que acabe.</p>` : ""}
-      <div class="oll-fichas">
-        <div><span>Programa</span><b>${o.exe ? esc(o.exe) : "no instalado"}</b></div>
-        <div><span>Versión</span><b>${esc(o.version || "—")} ${verTxt}</b></div>
-        <div><span>Modelos en</span><b>${esc(o.carpeta)}</b></div>
-        <div><span>Ocupan</span><b>${o.total_gb} GB</b></div>
-        <div><span>Servidor</span><b>${servidor}</b></div>
-      </div>
-      ${o.modelos.length ? `<table class="oll-tabla"><thead><tr><th title="Por defecto">★</th><th>Modelo</th><th>Familia</th><th>Parámetros</th><th>Cuantización</th>
-        <th class="num">Tamaño</th><th>GPU (${o.vram_gb} GB)</th><th>Descargado</th><th></th></tr></thead><tbody>${filas}</tbody></table>
-        <p class="suave pequeño">★ = el que el guionista propone primero al elegir Ollama en esta máquina. «Cabe» = pesos + contexto largo en la VRAM;
-          si no cabe, Ollama pasa parte a la CPU y va mucho más lento. 🗑 borra el modelo y las capas que no comparta con otro.</p>`
-        : '<p class="suave">No hay modelos descargados.</p>'}`;
+    html = `<div class="pm-cab"><p><span class="led ${o.sirviendo ? "verde" : "gris"}"></span> <b>${o.exe ? `Ollama ${esc(o.version || "")}` : "Ollama no está instalado"}</b>${o.exe ? ` · ${o.sirviendo ? "en marcha" : "parado"}${alDia ? " · al día" : ""}` : ""}${ay(`${arranque}. ${o.exe ? `Programa: ${o.exe}. ` : ""}Modelos en ${o.carpeta} (${o.total_gb} GB).`)}</p>
+        <span class="fila">${alDia ? "" : `<button type="button" class="mini pral" data-oll-actualizar="${esc(nombre)}" ${ocupada ? "disabled" : ""}>${icono("actualizar")}${o.exe ? "Actualizar" : "Instalar"}${o.ultima ? ` a la ${esc(o.ultima)}` : ""}</button>`}
+          <button type="button" class="mini sec" data-oll-refrescar="${esc(nombre)}">${icono("recargar")}Consultar otra vez</button>${alDia ? `<button type="button" class="mini sec" data-oll-actualizar="${esc(nombre)}" ${ocupada ? "disabled" : ""} title="Ya tienes la última versión (${esc(o.version)}); si algo va mal, esto la vuelve a instalar">${icono("actualizar")}Actualizar Ollama</button>` : ""}</span></div>
+      ${trab?.cmd === "ollama" ? `<div class="maq-log"><pre class="log corto" data-log-ollama="${trab.id}|${esc(nombre)}"></pre></div>` : ""}
+      <div class="ols">${fichas}
+        <form class="ol ol-nuevo" data-oll-descargar="${esc(nombre)}"><b>Añadir un modelo</b>
+          <input name="modelo" required aria-label="Nombre del modelo" placeholder="qwen3:8b" pattern="[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)*(:[A-Za-z0-9_.\-]+)?" ${ocupada ? "disabled" : ""}>
+          <small>Elige uno en <a href="https://ollama.com/library" target="_blank" rel="noopener">ollama.com/library</a> que quepa en ${o.vram_gb} GB.</small>
+          <button ${ocupada ? "disabled title='hay otro trabajo en esta máquina'" : ""}>Descargar</button></form></div>`;
   } catch (e) {
-    html = `<p class="suave pequeño">🦙 No se pudo consultar: ${esc(e.message)}</p>`;
-    res = "sin datos";
+    delete OLL[nombre];
+    if (caja()) caja().innerHTML = `<p class="pm-vacio">${icono("guion")}No se pudo consultar: ${esc(e.message)}</p>`;
+    return;
   }
-  OLL[nombre] = { ...(OLL[nombre] || {}), html, res };
+  OLL[nombre] = { html };
   if (caja()) caja().innerHTML = html;
-  if (resumen()) resumen().textContent = res;
   seguirTareasOllama();
+}
+
+/* cada máquina enseña una sola sección a la vez: modelos, Ollama o diagnóstico */
+const PANEL = {}; // nombre → "modelos" | "ollama" | "diag"
+const SECCIONES_MAQ = [["modelos", "disco", "Modelos", "Los que generan imagen, vídeo y sonido"], ["ollama", "guion", "Ollama", "Ollama: modelos de texto para escribir el guion"], ["diag", "diag", "Diagnóstico", "Comprueba conexión, GPU, programas y modelos"]];
+function panelMaq(nombre) {
+  const id = PANEL[nombre], maq = document.querySelector(`[data-maq="${nombre}"]`), caja = maq?.querySelector(".maq-panel");
+  if (!caja) return;
+  maq.querySelectorAll("[data-panel]").forEach((b) => b.setAttribute("aria-expanded", b.dataset.panel.endsWith("|" + id)));
+  caja.hidden = !id;
+  if (!id) { caja.innerHTML = ""; return; }
+  caja.innerHTML = `<div data-${id}="${esc(nombre)}">${{ modelos: MODINST[nombre], ollama: OLL[nombre]?.html }[id] || ""}</div>`;
+  if (id === "modelos") cargarModelosInstalados(nombre);
+  else if (id === "ollama") cargarOllama(nombre);
+  else if (DIAG[nombre]?.tid) pintarDiagnostico(nombre);
+  else lanzarDiagnostico(nombre);
 }
 
 /* registro de una tarea de Ollama (actualizar/descargar) dentro de su panel; al acabar, se vuelve a consultar */
@@ -448,7 +476,7 @@ function seguirTareasOllama() {
       if (r.estado === "en_curso") return;
       setTimeout(async () => {
         INFRA = await api("GET", "/api/infra?forzar=true");
-        OLL[nombre] = { ...(OLL[nombre] || {}), html: null };
+        delete OLL[nombre];
         if (vista.tipo === "infra") cargarOllama(nombre, true);
       }, 800);
     });
@@ -466,7 +494,7 @@ document.addEventListener("submit", async (ev) => {
       `y tardar bastante; el progreso sale aquí y en Trabajos. ${tipo === "slurm" ? "Si la máquina no está encendida, se usa un ollama serve temporal sin GPU solo para la descarga." : ""}` });
   if (ok === null) return;
   await lanzar(["ollama", "descargar", "--perfil", nombre, "--modelo", modelo], { irAlLog: false });
-  OLL[nombre] = { ...(OLL[nombre] || {}), html: null };
+  delete OLL[nombre];
   cargarOllama(nombre);
 });
 
@@ -490,7 +518,7 @@ document.addEventListener("click", async (ev) => {
         "Un ollama serve que ya esté en marcha (por ejemplo uno tuyo con srun) sigue con la versión anterior hasta que lo reinicies." });
     if (ok === null) return;
     await lanzar(["ollama", "actualizar", "--perfil", nombre], { irAlLog: false });
-    OLL[nombre] = { ...(OLL[nombre] || {}), html: null };
+    delete OLL[nombre];
     cargarOllama(nombre);
     return;
   }
@@ -521,46 +549,31 @@ async function vistaInfra(forzar = false) {
     const on = m.estado === "encendida" || m.estado === "parcial";
     const t = m.trabajo;
     const ocupado = t && (t.cmd === "infra" && (t.accion === "up" || t.accion === "down"));
-    return `<div class="maquina ${m.estado}" data-maq="${esc(m.nombre)}">
-      <div class="maq-fila">
-        <span class="led grande ${color}"></span>
-        <div class="maq-nombre"><b>${esc(m.nombre)}</b><span class="suave pequeño">${esc(m.tipo === "jupyter" ? "JupyterHub" : "Slurm")}</span></div>
-        <div class="maq-info"><div class="gpu-fichas">${tarjetasHTML(info)}<span class="disco" data-disco="${esc(m.nombre)}">${DISCO[m.nombre]
-          || '<span class="disco-ficha nulo"><span class="df-ic">💾 Disco</span><span class="df-dato suave">consultando…</span></span>'}</span></div><div>${esc(m.descripcion)}</div>${gpusHTML(m)}
-          <div class="pequeño"><b class="estado-${color}">${txt}</b> · ${esc(m.detalle)}${m.gpu ? ` · ${esc(m.gpu)} · VRAM libre ${m.vram_libre_gb}/${m.vram_total_gb} GB` : ""}</div></div>
+    return `<section class="maquina ${m.estado}" data-maq="${esc(m.nombre)}">
+      <div class="maq-fila"><span class="led grande ${color}"></span>
+        <div class="maq-nombre"><h2>${esc(m.nombre)}</h2><p>${esc(m.descripcion)}${["encendida", "apagada"].includes(m.estado) ? "" : ` · <b class="estado-${color}">${txt}</b>`}${m.detalle && m.detalle !== txt ? ` · ${esc(m.detalle)}` : ""}</p></div>
         <button class="interruptor ${on ? "on" : ""} ${ocupado ? "ocupado" : ""}" data-interruptor="${esc(m.nombre)}" ${t ? "disabled" : ""}
-          title="${on ? "Apagar" : "Encender"} ${esc(m.nombre)}"><span class="perilla">${ocupado ? "⏳" : "⏻"}</span><span class="txt">${ocupado ? (t.accion === "up" ? "encendiendo" : "apagando") : on ? "ON" : "OFF"}</span></button>
-      </div>
-      ${info.tipo === "slurm" && !on ? `<div class="maq-pedir pequeño">Al encender se piden GPUs a Slurm:
-        <label>GPU<select name="gpu">${info.gpus.map((g) => { const x = m.slurm?.gpus?.[g]; return `<option value="${g}">${g}${x ? ` (${x[0]} libres)` : ""}</option>`; }).join("")}</select></label>
-        <label>N.º<input name="n" type="number" min="1" max="4" value="1" style="width:4rem"></label>
-        <label>Horas<input name="horas" type="number" min="0.5" max="12" step="0.5" value="2" style="width:5rem"></label>
-        <i class="nota-compartida">🤝 Máquina compartida: pide solo lo necesario y apágala al terminar.</i></div>` : ""}
-      ${t && t.cmd === "infra" ? `<div class="maq-log"><div class="pequeño">⏳ <code>${esc(t.orden)}</code> · <a href="#/t/${t.id}">ver en Trabajos →</a></div><pre class="log corto" data-log="${t.id}"></pre></div>` : ""}
-      <details class="diagnostico" data-diag="${esc(m.nombre)}" ${DIAG[m.nombre]?.abierto ? "open" : ""}><summary>🩺 Diagnóstico y modelos instalados <span class="suave pequeño">(se ejecuta al desplegar)</span></summary>
-        <p class="pequeño suave diag-texto">Comprueba ffmpeg, credenciales, conexión, la GPU, que ComfyUI no tenga nodos de pago activos y qué grupos de modelos están completos;
-        al terminar, si ComfyUI está encendido, muestra los modelos instalados. ${info.tipo === "slurm" ? "Necesita la VPN conectada." : ""}
-        <button class="mini sec" data-diagnostico="${esc(m.nombre)}" hidden>↻ Repetir diagnóstico</button></p>
-        <pre class="log diag" hidden></pre><div class="modelos-inst"></div></details>
-      <details class="diagnostico ollama" data-ollama="${esc(m.nombre)}" ${OLL[m.nombre]?.abierto ? "open" : ""}><summary>🦙 Ollama
-        <span class="suave pequeño oll-resumen">${esc(OLL[m.nombre]?.res || "(versión y modelos descargados; se consulta al desplegar)")}</span></summary>
-        <div class="fila entre oll-cab"><span class="pequeño suave">LLM locales para el guionista${info.tipo === "slurm" ? ". Necesita la VPN conectada" : ""}.</span>
-          <button class="mini sec" data-oll-refrescar="${esc(m.nombre)}" title="Volver a consultar el programa y los modelos">↻ Consultar de nuevo</button></div>
-        <div class="oll-cuerpo">${OLL[m.nombre]?.html || ""}</div></details>
-    </div>`;
+          title="${on ? "Apagar" : "Encender"} ${esc(m.nombre)}"><span class="perilla">${icono("encender")}</span><span class="txt">${ocupado ? (t.accion === "up" ? "Encendiendo" : "Apagando") : on ? "Encendida" : "Apagada"}</span></button></div>
+      <div class="medidores">${medidorGPU(m, info)}<div class="disco" data-disco="${esc(m.nombre)}">${DISCO[m.nombre] || medidor("disco", "Disco", "consultando…", null, "nulo")}</div></div>
+      ${info.tipo === "slurm" && !on ? `<div class="maq-pedir"><span>Al encenderla pide</span>
+        <label><input name="n" type="number" min="1" max="4" value="1" aria-label="Número de GPU"> GPU</label>
+        <label><select name="gpu" aria-label="Tipo de GPU">${info.gpus.map((g) => `<option value="${g}">${g.toUpperCase()}</option>`).join("")}</select></label>
+        <label>durante <input name="horas" type="number" min="0.5" max="12" step="0.5" value="2" aria-label="Horas"> h</label>
+        <small>Es compartida: pide lo justo y apágala al terminar.</small></div>` : ""}
+      ${t && t.cmd === "infra" ? `<div class="maq-log"><pre class="log corto" data-log="${t.id}"></pre></div>` : ""}
+      <div class="maq-secs">${SECCIONES_MAQ.map(([id, ic, n, desc]) => `<button type="button" data-panel="${esc(m.nombre)}|${id}" aria-expanded="false" title="${desc}">${icono(ic)}${n}</button>`).join("")}</div>
+      <div class="maq-panel" hidden></div>
+    </section>`;
   }).join("");
   $("#app").innerHTML = `
     <div class="fila entre titulo-vista"><h1>Servidores</h1>
       <span class="fila"><span class="suave pequeño" title="El estado se consulta solo cada 30 s">consultado a las ${new Date().toLocaleTimeString("es-ES")}</span>
-      <button class="sec" id="refrescar" title="Vuelve a preguntar ahora a las tres máquinas (estado, ComfyUI, VRAM y GPUs libres), sin esperar al sondeo automático">↻ Consultar ahora</button></span></div>
-    <p class="suave">Máquinas con GPU donde corre ComfyUI. Solo hace falta una encendida; los trabajos van a la que elijas en
-      cada etapa (por defecto <b>${esc(CFG.perfil_por_defecto)}</b>). Las de Slurm son compartidas.</p>
-    <div class="maquinas">${filas}</div>
-    <div class="leyenda"><span><span class="led verde"></span> encendida: ComfyUI responde</span><span><span class="led ambar"></span> a medias: servidor o job activos, ComfyUI aún no</span>
-      <span><span class="led gris"></span> apagada</span><span><span class="led rojo"></span> no se pudo consultar</span></div>`;
+      <button class="sec" id="refrescar" title="Vuelve a preguntar ahora a las tres máquinas (estado, ComfyUI, VRAM y GPUs libres), sin esperar al sondeo automático">${icono("recargar")}Consultar ahora</button></span></div>
+    <p class="suave">Los ordenadores con tarjeta gráfica que generan tus cortos. Basta con tener una encendida.</p>
+    <div class="maquinas">${filas}</div>`;
   $("#refrescar").addEventListener("click", () => vistaInfra(true));
   INFRA.forEach((m) => cargarDisco(m.nombre, forzar));
-  INFRA.forEach((m) => DIAG[m.nombre]?.tid && pintarDiagnostico(m.nombre));
+  INFRA.forEach((m) => PANEL[m.nombre] && panelMaq(m.nombre));
   document.querySelectorAll("pre[data-log]").forEach((pre) => seguirLog(pre.dataset.log, pre, 10, (r) => { if (r.estado !== "en_curso") setTimeout(() => vista.tipo === "infra" && vistaInfra(true), 800); }));
 }
 
@@ -596,24 +609,14 @@ document.addEventListener("click", async (ev) => {
   if (dg) lanzarDiagnostico(dg.dataset.diagnostico);
 });
 
-// al desplegar «Diagnóstico» se ejecuta (una vez; luego, «Repetir»); «Ollama» se consulta al desplegar
 document.addEventListener("click", (ev) => {
-  const r = ev.target.closest("[data-oll-refrescar]");
+  const r = ev.target.closest("[data-oll-refrescar]"), s = ev.target.closest("[data-panel]");
   if (r) cargarOllama(r.dataset.ollRefrescar, true);
+  if (!s) return;
+  const [nombre, id] = s.dataset.panel.split("|");
+  PANEL[nombre] = PANEL[nombre] === id ? null : id;
+  panelMaq(nombre);
 });
-document.addEventListener("toggle", (ev) => {
-  const det = ev.target;
-  if (det.matches?.("details[data-ollama]")) {
-    const n = det.dataset.ollama;
-    OLL[n] = { ...(OLL[n] || {}), abierto: det.open };
-    if (det.open && !OLL[n].html) cargarOllama(n);
-    return;
-  }
-  if (!det.matches?.("details[data-diag]")) return;
-  const n = det.dataset.diag;
-  DIAG[n] = { ...(DIAG[n] || {}), abierto: det.open };
-  if (det.open && !DIAG[n].tid) lanzarDiagnostico(n);
-}, true);
 
 // ----------------------------------------------------------- vista: trabajos
 /* cada trabajo es una fila que se despliega debajo con su registro y sus acciones (cancelar, ir al proyecto) */
@@ -627,26 +630,36 @@ function destinoTrabajo(t) {
     txt: `Ir al proyecto${t.estilo ? ` · ${nombreEstilo(t.estilo)}` : ""}` };
 }
 
+/* qué hace un trabajo, dicho en claro: [icono, nombre] */
+function nombreTrabajo(t) {
+  const v = (k) => new RegExp(` ${k} (\\S+)`).exec(t.orden)?.[1], accion = t.orden.split(" ")[2];
+  if (t.cmd === "run") { const p = PASOS.find((x) => x.etapa === v("--etapa")); return [p?.pestaña || "generar", p?.nombre || v("--etapa")]; }
+  if (t.cmd === "guion") return ["guion", v("--paso") === "propuesta" ? "Propuesta del guionista" : "Guion"];
+  if (t.cmd === "infra") return ["encender", { up: "Encender", down: "Apagar", models: "Descargar modelos" }[accion] || "Servidor"];
+  if (t.cmd === "nube") return ["nube", { subir: "Subir a la nube", bajar: "Bajar de la nube", liberar: "Dejar solo en la nube" }[accion] || "Nube"];
+  if (t.cmd === "ollama") return ["actualizar", accion === "descargar" ? `Descargar ${v("--modelo") || "un modelo"}` : "Actualizar Ollama"];
+  return { corto: ["corto", "Corto automático"], animatic: ["montaje", "Animatic"], assemble: ["montaje", "Montaje final"], contact: ["resumen", "Hoja de contacto"], doctor: ["diag", "Diagnóstico"] }[t.cmd] || ["trabajos", t.cmd];
+}
+
 async function vistaTrabajos() {
   vista = { tipo: "trabajos" };
   const lista = await api("GET", "/api/trabajos");
   const filas = lista.map((t) => {
     const ir = destinoTrabajo(t), abierto = TRAB_ABIERTOS.has(t.id);
-    const que = t.proyecto ? `<b>${esc(t.proyecto)}</b>${t.estilo ? `<span class="suave"> · ${esc(nombreEstilo(t.estilo))}</span>` : ""}`
-      : `<b>${esc(t.perfil || t.cmd)}</b>`;
+    const [ic, nombre] = nombreTrabajo(t), de = [t.proyecto || t.perfil, t.estilo && nombreEstilo(t.estilo)].filter(Boolean).map(esc).join(" · ");
     return `<div class="trab ${t.estado} ${abierto ? "abierto" : ""}" data-trab="${esc(t.id)}">
       <button class="trab-cab" data-trab-abrir="${esc(t.id)}" aria-expanded="${abierto}">
-        <span>${chip(ESTADO_TRABAJO[t.estado], t.estado)}</span><span class="trab-que">${que}</span>
-        <code class="trab-orden">${esc(t.orden)}</code><span class="suave pequeño">${hora(t.inicio)}</span>
-        <span class="suave pequeño trab-dur">${minutosTxt(t.segundos)}</span>${icono("menos", "trab-flecha")}</button>
+        ${icono(ic, "trab-ic")}<span class="trab-que"><b>${esc(nombre)}</b><small>${de}</small></span>
+        <span class="suave pequeño">${hora(t.inicio)}</span><span class="suave pequeño trab-dur">${minutosTxt(t.segundos)}</span>
+        <span class="trab-est">${chip(ESTADO_TRABAJO[t.estado], t.estado)}</span>${icono("menos", "trab-flecha")}</button>
       <div class="trab-cuerpo" ${abierto ? "" : "hidden"}>
-        <div class="fila entre trab-acc"><span class="suave pequeño">Registro completo en <code>run/web/</code></span>
+        <div class="fila entre trab-acc"><code class="trab-orden" title="El registro completo queda en run/web/">${esc(t.orden)}</code>
           <span class="fila">${ir ? `<a class="boton sec" href="${ir.href}">${esc(ir.txt)} →</a>` : ""}
-          ${t.estado === "en_curso" ? `<button class="peligro" data-cancelar="${esc(t.id)}">⏹ Cancelar</button>` : ""}</span></div>
+          ${t.estado === "en_curso" ? `<button class="peligro" data-cancelar="${esc(t.id)}">${icono("parar")}Cancelar</button>` : ""}</span></div>
         <pre class="log" data-trab-log="${esc(t.id)}"></pre></div></div>`;
   }).join("");
   $("#app").innerHTML = `<div class="titulo-vista"><h1>Trabajos</h1></div>
-    <p class="suave">Órdenes lanzadas desde esta web desde que arrancó. Pulsa una para ver su registro debajo.</p>
+    <p class="suave">Todo lo que has lanzado desde que se abrió la web. Pulsa uno para ver el detalle.</p>
     ${lista.length ? `<div class="trabajos">${filas}</div>` : '<p class="vacio">Aún no se ha lanzado nada.</p>'}`;
   document.querySelectorAll(".trab.abierto").forEach((el) => seguirTrabajo(el.dataset.trab));
 }
@@ -721,7 +734,7 @@ async function sondearTrabajos() {
       else if (vista.tipo === "trabajos") await vistaTrabajos();
       else if (vista.tipo === "nube") await vistaNube();
       else if (vista.tipo === "inicio" && t.cmd === "nube") await vistaInicio();
-      if (vista.tipo === "infra" && (t.cmd === "infra" || t.cmd === "doctor")) await vistaInfra(t.cmd === "infra");
+      if (vista.tipo === "infra" && t.cmd === "infra") await vistaInfra(true);
       else if (t.cmd === "infra") { INFRA = await api("GET", "/api/infra?forzar=true"); pintarDisponible(); }
       if (t.cmd === "ollama") MOTORES = null;  // cambian los modelos del guionista
     }

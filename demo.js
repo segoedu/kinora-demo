@@ -31,6 +31,17 @@ const DEMO = (() => {
       p.porEstilo[e] = new Set(ETAPAS);
       p.montados[e] = new Set(d.detalle[e].finales.map((f) => f.nombre));
     }
+    // más proyectos en distintos puntos del proceso, con las imágenes del mismo corto (kf: qué fotograma hace de portada)
+    const IMG = ["referencias", "vistas"], KF = [...IMG, "keyframes"], VID = [...KF, "video"];
+    sembrar("hilo-en-el-cielo", "Un hilo en el cielo", 5, 2, AUDIO, { anime: VID, realista: KF }, ["anime"]);
+    sembrar("la-hora-dorada", "La hora dorada", 9, 3, ["musica"], { realista: KF });
+    sembrar("lana-y-viento", "Lana y viento", 14, 1, AUDIO, { croche: ETAPAS }, ["croche"]);
+    sembrar("molino-dormido", "El molino dormido", 1, 0, [], { animacion2d: IMG });
+    sembrar("carta-al-abuelo", "Carta al abuelo", 0.1, 0, [], null);
+    sembrar("verano-en-la-colina", "Verano en la colina", 40, 3, AUDIO, { anime: ETAPAS }, ["anime"]);
+    escenasDeEjemplo();
+    nube.set("verano-en-la-colina", { fecha: "2026-11-12 20:05", equipo: "PORTATIL", estado: "solo_nube", guardado: proyectos.get("verano-en-la-colina") });
+    proyectos.delete("verano-en-la-colina");
     nube.set(MODELO, { fecha: "2026-12-20 18:30", equipo: "PORTATIL", estado: "sin_subir" });
     maquinas.aurora = { on: true, slurm: false };
     maquinas.boreal = { on: false, slurm: true };
@@ -43,13 +54,69 @@ const DEMO = (() => {
   // --------------------------------------------------------------- proyectos
   function nuevoProyecto(slug, titulo, relato) {
     const p = { slug, titulo, relato, creado: ahora(), guion: false, propuesta: null, encargo: null, estilos: [], hojas: false,
-      base: copia(D.detalle), textoGuion: D.guion, hechas: new Set(), porEstilo: {}, montados: {}, registros: {} };
+      base: copia(D.detalle), textoGuion: D.guion, hechas: new Set(), porEstilo: {}, montados: {}, registros: {}, sueltos: new Set() };
     proyectos.set(slug, p);
     return p;
   }
+  function sembrar(slug, titulo, dias, kf, audio, estilos, montados = []) {
+    const p = nuevoProyecto(slug, titulo, D.detalle[estiloPrincipal()].relato);
+    Object.assign(p, { creado: ahora() - dias * 86400, kf });
+    if (!estilos) { p.encargo = { titulo, fase: "relato", indicaciones: [] }; return; }
+    p.guion = true;
+    audio.forEach((e) => p.hechas.add(e));
+    for (const [e, etapas] of Object.entries(estilos)) {
+      añadirEstilo(p, e);
+      etapas.forEach((x) => p.porEstilo[e].add(x));
+      if (montados.includes(e)) montar(p, e, etapas.includes("acabado") ? "final" : "video");
+    }
+  }
+  /* un corto más largo: 3 escenas y 11 planos hechos con las imágenes de los 4 del corto grabado (el número de cada plano es el que presta su imagen) */
+  const ESCENAS = [
+    { resumen: "Lía sube sola a la colina con la cometa nueva", ambiente: "mañana fresca, expectación", planos: [
+      [1, 8, "plano general", "Lía sube por el camino de la colina con la cometa bajo el brazo", 1],
+      [2, 6, "plano medio", "Se sienta junto al molino y espera a que se levante el viento", 1],
+      [4, 5, "primer plano", "Cierra los ojos y escucha la hierba"]] },
+    { resumen: "La cometa se escapa y tira de ella por toda la colina", ambiente: "viento fuerte, juego", planos: [
+      [3, 8, "gran plano general", "La cometa sube de golpe; Lía sujeta el hilo", 1],
+      [1, 6, "plano general", "Corre ladera arriba detrás del hilo", 0, 3],
+      [3, 5, "contrapicado", "La cometa roza las aspas del molino"],
+      [4, 4, "primer plano", "Aprieta el hilo con las dos manos"]] },
+    { resumen: "Al atardecer, Lía suelta el hilo", ambiente: "calma, luz baja", planos: [
+      [2, 7, "plano medio", "Mira el valle mientras se apaga la luz"],
+      [4, 6, "primer plano", "Sonríe con los ojos cerrados", 1],
+      [2, 6, "plano medio", "Abre la mano y deja ir el hilo", 0, 3],
+      [3, 9, "gran plano general", "La cometa se pierde entre las nubes"]] },
+  ];
+  function escenasDeEjemplo() {
+    const REF = ["referencias", "vistas", "keyframes"], slug = "el-ultimo-vuelo", id = (e, n) => `E0${e + 1}_P0${n + 1}`;
+    sembrar(slug, "El último vuelo", 3, 6, ["musica", "voz_diseno", "voz"], { realista: REF, anime: [...REF, "keyframes_fin", "video"] });
+    const p = proyectos.get(slug), planos = ESCENAS.flatMap((e, i) => e.planos.map((x, n) => ({ id: id(i, n), de: `E01_P0${x[0]}`, fin: x[5] && `E01_P0${x[5]}`, narra: x[4] })));
+    p.mapa = Object.fromEntries(planos.map((x) => [x.id, x.de]));
+    p.relato = "# El último vuelo\n\nLía estrena cometa en la colina del molino. El viento se la quiere llevar, y ella corre detrás hasta que cae la tarde. Entonces entiende que algunas cosas se quieren mejor soltando el hilo.\n";
+    for (const b of Object.values(p.base)) {
+      const viejos = b.guion.escenas[0].planos, molde = b.guion.escenas[0];
+      b.guion.escenas = ESCENAS.map((e, i) => ({ ...molde, id: `E0${i + 1}`, resumen: e.resumen, ambiente: e.ambiente, planos: e.planos.map(([de, seg, encuadre, accion, narra, fin], n) => ({
+        ...copia(viejos[de - 1]), id: id(i, n), duracion_s: seg, encuadre, accion, narracion: narra ? viejos[de - 1].narracion : null,
+        ...(fin ? { modo_video: "flf2v", prompt_fotograma_fin: "Same shot, now the red kite flies high above the hill and {lia} looks up at it." } : {}) })) }));
+      b.guion.duracion_objetivo_s = 70;
+      const de = (clave) => b.items.find((i) => i.clave === clave), nuevos = [];
+      for (const x of planos) {
+        for (const t of ["kf", "vid", "nar"]) if (de(`${t}/${x.de}`) && (t !== "nar" || x.narra)) nuevos.push({ ...copia(de(`${t}/${x.de}`)), clave: `${t}/${x.id}` });
+        if (x.fin) nuevos.push({ ...copia(de(`kf/${x.fin}`)), clave: `kf_fin/${x.id}`, etapa: "keyframes_fin" });
+      }
+      b.items = [...b.items.filter((i) => !/\/E01_P/.test(i.clave)), ...nuevos];
+      const n = { keyframes: planos.length, video: planos.length, voz: planos.filter((x) => x.narra).length, keyframes_fin: planos.filter((x) => x.fin).length };
+      Object.assign(b.esperados, n);
+      b.progreso.pasos.forEach((x) => { if (x.etapa === "acabado") x.total = n.video; else if (n[x.etapa]) x.total = n[x.etapa]; });
+    }
+    p.textoGuion = JSON.stringify({ ...p.base.realista.guion, titulo: p.titulo, slug, estilo: "realista" }, null, 2);
+    // la primera escena ya tiene clips y uno de los planos con final también lo tiene; el resto, por hacer
+    ["vid/E01_P01", "vid/E01_P02", "vid/E01_P03", "vid/E02_P01", "kf_fin/E02_P02"].forEach((c) => p.sueltos.add(`realista|${c}`));
+  }
   const proyecto = (slug) => proyectos.get(slug) || fallo(404, `no existe el proyecto ${slug} (en la demo, los que creas se olvidan al recargar)`);
   const hecho = (p, estilo, etapa) => (AUDIO.includes(etapa) ? p.hechas : p.porEstilo[estilo])?.has(etapa);
-  const items = (p, estilo) => p.base[estilo].items.filter((i) => hecho(p, estilo, i.etapa));
+  const suelto = (estilo, i) => (AUDIO.includes(i.etapa) ? "" : estilo) + "|" + i.clave;   // generado de uno en uno
+  const items = (p, estilo) => p.base[estilo].items.filter((i) => hecho(p, estilo, i.etapa) || p.sueltos.has(suelto(estilo, i)));
   const sirve = (i) => i.tomas.some((t) => t.estado === "hecha" && t.archivo?.existe);
   const propio = (p, nombre) => p.slug + nombre.slice(MODELO.length);
   const base = (p, estilo) => `${p.slug}-${estilo}`;
@@ -89,7 +156,7 @@ const DEMO = (() => {
       en_curso: info && (!info.estilo || info.estilo === estilo) ? info.etapa : null };
   }
   function portada(p, estilo) {
-    const kf = items(p, estilo).find((i) => i.etapa === "keyframes" && sirve(i));
+    const kfs = items(p, estilo).filter((i) => i.etapa === "keyframes" && sirve(i)), kf = kfs[p.kf || 0] || kfs[0];
     if (!kf) return null;
     return (kf.tomas.find((t) => t.id === kf.elegida && t.archivo?.existe) || kf.tomas.find((t) => t.archivo?.existe)).archivo;
   }
@@ -183,15 +250,38 @@ const DEMO = (() => {
     tocar(p);
     return propio(p, n);
   }
-  const FALTA = { vistas: "referencias", keyframes: "referencias", voz: "voz_diseno", video: "keyframes", acabado: "video" };
+  const FALTA = { vistas: "referencias", keyframes: "referencias", keyframes_fin: "keyframes", voz: "voz_diseno", video: "keyframes", acabado: "video" };
   function etapaHecha(p, estilo, etapa) {
     const f = FALTA[etapa];
     if (f && !hecho(p, estilo, f)) fallo(409, `antes hace falta la etapa «${f}»`);
     (AUDIO.includes(etapa) ? p.hechas : p.porEstilo[estilo]).add(etapa);
     tocar(p);
   }
-  function lineasEtapa(p, estilo, etapa, perfil) {
-    return p.base[estilo].items.filter((i) => i.etapa === etapa && sirve(i)).flatMap((i) => {
+  const pedido = (i, planos) => !planos || planos.some((x) => i.clave.split("/")[1] === x || i.clave.split("/")[1].startsWith(x + "_"));
+  /* completa lo pedido y, en lo que ya estaba, añade las versiones que falten (copias de las guardadas) */
+  function generar(p, estilo, etapa, argv) {
+    const planos = arg(argv, "--planos")?.split(","), pide = +arg(argv, "--tomas") || 0, nueva = argv.includes("--nueva-toma"), f = FALTA[etapa];
+    if (f && !items(p, estilo).some((i) => i.etapa === f)) fallo(409, `antes hace falta la etapa «${f}»`);
+    const habia = new Set(items(p, estilo).map((i) => i.clave));
+    for (const e of AUDIO.includes(etapa) ? p.estilos : [estilo]) for (const i of p.base[e].items.filter((x) => x.etapa === etapa && sirve(x) && pedido(x, planos))) {
+      if (!habia.has(i.clave)) {  // nueva: tantas versiones como se han pedido (la elegida, la primera)
+        p.sueltos.add(suelto(e, i));
+        const vivas = i.tomas.filter((t) => t.estado !== "descartada" && t.archivo?.existe).sort((a, b) => (b.id === i.elegida) - (a.id === i.elegida));
+        if (planos && pide && vivas.length) i.tomas = vivas.slice(0, pide);
+        continue;
+      }
+      const buenas = i.tomas.filter((t) => t.archivo?.existe), vivas = i.tomas.filter((t) => t.estado !== "descartada").length;
+      for (let n = nueva ? pide || 1 : etapa === "voz" ? 0 : pide - vivas; n > 0; n--) {
+        const t = copia(buenas[i.tomas.length % buenas.length]);
+        delete t.motivo;
+        i.tomas.push({ ...t, id: String(Math.max(...i.tomas.map((x) => +x.id)) + 1), estado: "hecha" });
+      }
+    }
+    if (!planos) etapaHecha(p, estilo, etapa);
+    tocar(p);
+  }
+  function lineasEtapa(p, estilo, etapa, perfil, planos) {
+    return p.base[estilo].items.filter((i) => i.etapa === etapa && sirve(i) && pedido(i, planos)).flatMap((i) => {
       const t = i.tomas.find((x) => x.id === i.elegida) || i.tomas[0];
       return [`INFO ${i.clave}#t${t.id} → ${perfil}${t.seed ? ` (seed ${t.seed})` : ""}`, `INFO ${i.clave}#t${t.id} ✓`];
     });
@@ -211,11 +301,11 @@ const DEMO = (() => {
     const nota = "(demo: no se genera nada; se muestran las tomas guardadas de La cometa roja)";
 
     if (cmd === "run") {
-      const etapa = arg(argv, "--etapa"), ls = lineasEtapa(p, estilo, etapa, perfil);
+      const etapa = arg(argv, "--etapa"), ls = lineasEtapa(p, estilo, etapa, perfil, arg(argv, "--planos")?.split(","));
       paso(0.4, `Etapa ${etapa} ${nota}`, gpu);
       ls.forEach((l) => paso(Math.max(0.25, 5 / ls.length), l));
       if (!ls.length) paso(1, etapa === "keyframes_fin" ? "este guion no pide fotogramas finales" : "la demo no tiene tomas guardadas de esta etapa en este estilo");
-      paso(0.5, "✓ terminado", () => etapaHecha(p, estilo, etapa));
+      paso(0.5, "✓ terminado", () => generar(p, estilo, etapa, argv));
     } else if (cmd === "corto") {
       const formato = arg(argv, "--formato") || "borrador", modelo = arg(argv, "--modelo") || D.config.modelo_video;
       const plan = planCorto(p, { estilo, formato, modelo, escalador: arg(argv, "--escalador") || "" }).plan;
@@ -309,11 +399,16 @@ const DEMO = (() => {
     const e = estilo || p.estilos[0], r = copia(D.corto[`${e}|${formato || "borrador"}|${modelo || D.config.modelo_video}|${escalador || ""}`]);
     const reg = p.registros[`${e}|${r.modelo}`];
     r.nombre_salida = propio(p, r.nombre_salida);
+    if (p.mapa) for (const x of r.plan) if (x.etapa === "keyframes_fin") Object.assign(x, { aplica: true, motivo: "", tomas: 1 });
     for (const x of r.plan) {
       if (!x.aplica) continue;
       if (x.etapa === "montaje") { x.seg = SEG.montaje; continue; }
+      if (p.mapa && p.base[e].esperados[x.etapa]) x.elementos = p.base[e].esperados[x.etapa];
       if (hecho(p, e, x.etapa) && (p.slug !== MODELO || x.etapa === "video" && r.modelo !== D.config.modelo_video)) x.faltan = x.seg = 0;
-      else if (!hecho(p, e, x.etapa)) { x.faltan = x.elementos * (x.tomas || 1); x.seg = x.faltan * SEG[x.etapa]; }
+      else if (!hecho(p, e, x.etapa)) {
+        if (p.mapa) x.elementos = (p.base[e].esperados[x.etapa] || x.elementos) - items(p, e).filter((i) => i.etapa === x.etapa).length;
+        x.faltan = x.elementos * (x.tomas || 1); x.seg = x.faltan * (SEG[x.etapa] || SEG.keyframes);
+      }
     }
     r.total_seg = r.plan.reduce((s, x) => s + (x.aplica ? x.seg : 0), 0);
     if (reg) r.registro = reg;
@@ -324,10 +419,11 @@ const DEMO = (() => {
   }
   function previsto(p, { estilo, formato, escalador }) {
     const e = estilo || p.estilos[0], r = copia(D.previsto[`${e}|${formato || D.config.formato_mejora}|${escalador || ""}`]);
+    if (p.mapa) r.planos = p.base[e].guion.escenas.flatMap((s) => s.planos.map((y) => ({ ...copia(r.planos.find((z) => z.plano === p.mapa[y.id])), plano: y.id, escena: s.id })));
     for (const x of r.planos) {
       const etapa = x.tipo === "fotograma" ? "keyframes" : x.tipo === "crudo" ? "video" : "acabado";
       if (hecho(p, e, etapa)) continue;
-      const cual = hecho(p, e, "video") ? "vid" : hecho(p, e, "keyframes") ? "kf" : null;
+      const cual = hecho(p, e, "video") || p.sueltos.has(`${e}|vid/${x.plano}`) ? "vid" : hecho(p, e, "keyframes") ? "kf" : null;
       const i = cual && p.base[e].items.find((y) => y.clave === `${cual}/${x.plano}`), t = i?.tomas.find((y) => y.id === i.elegida) || i?.tomas.find((y) => y.archivo?.existe);
       Object.assign(x, { tipo: cual === "vid" ? "crudo" : "fotograma", clave: i?.clave || null, toma: t?.id || null, archivo: t?.archivo || null,
         detalle: cual === "vid" ? "clip elegido" : cual ? "fotograma con zoom lento" : "sin imagen aún", aviso: cual === "vid" ? "falta el acabado" : "falta el vídeo" });
