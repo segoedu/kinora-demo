@@ -168,7 +168,7 @@ function vistaAPI(seccion) {
             ["Confirma lo propuesto, o cámbialo", "PUT", "/api/proyectos/mi-corto/encargo", { duracion_s: 30, escenas: 1, estilo: "animacion2d" }],
             ["Pide el guion y espera igual que antes", "POST", "/api/trabajos", { argv: ["guion", "--proyecto", "mi-corto", "--paso", "guion"] }],
             ["Genera el corto en borrador", "POST", "/api/trabajos", { argv: ["corto", "--proyecto", "mi-corto"] }],
-            ["Descarga el vídeo", "GET", "/archivo/mi-corto/estilos/animacion2d/final/mi-corto-animacion2d_borrador.mp4"],
+            ["Descarga el vídeo", "GET", "/archivo/mi-corto/estilos/animacion2d/final/mi-corto-animacion2d_borrador_wan22.mp4"],
           ].map(([t, m, r, c]) => `<li><h4>${t}</h4>${codigoVivo(m, r, c)}</li>`).join("")}</ol></section>
         <section id="ap-ordenes" class="ap-guia"><h2>Órdenes</h2>
           <p>Lo que se lanza con <code>POST /api/trabajos</code> son las mismas órdenes que se escriben en la terminal detrás de <code>orq</code>, separadas en palabras.</p>

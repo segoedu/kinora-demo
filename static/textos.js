@@ -89,8 +89,8 @@ const INTRO = {
     1024×576 y vídeo 832×480, sin acabado), que es lo práctico para ver el corto entero pronto; con <b>🏁 Hasta dónde</b>
     puedes pedir que lo acabe en estándar (24 fps) o final (1080p); luego puedes elegir otras versiones en cada pestaña y volver a
     montar. Si una etapa falla, se para ahí: arregla el problema y vuelve a pulsar, continúa donde se quedó. La máquina
-    (🖥️) tiene que estar encendida. El resultado va a <code>final/</code> como <code>&lt;proyecto&gt;-&lt;estilo&gt;_borrador.mp4</code>
-    (o <code>_estandar</code>; en final, es el montaje final <code>&lt;proyecto&gt;-&lt;estilo&gt;.mp4</code>).`,
+    (🖥️) tiene que estar encendida. El resultado va a <code>final/</code> como <code>&lt;proyecto&gt;-&lt;estilo&gt;_borrador_&lt;modelo&gt;.mp4</code>
+    (o <code>_estandar_&lt;modelo&gt;</code>; en final, es el montaje final <code>&lt;proyecto&gt;-&lt;estilo&gt;_&lt;modelo&gt;.mp4</code>), con el modelo de vídeo siempre en el nombre.`,
   montaje: `El <b>animatic</b> es un montaje rápido de prueba para revisar ritmo y narración (con los clips sin acabar o, si
     aún no hay vídeo, con los fotogramas y un zoom lento). El <b>montaje final</b> usa el mejor clip de cada plano
     (acabado › interpolado › vídeo) con voz, música y subtítulos. Las <b>hojas de contacto</b> ponen todas las tomas de una

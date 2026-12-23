@@ -750,3 +750,8 @@ async function sondearTrabajos() {
   } catch { /* servidor caído: reintentar */ }
   sondeoT = setTimeout(sondearTrabajos, 3000);
 }
+
+/* «volver arriba»: aparece al haber bajado más o menos una pantalla */
+const verSubir = () => { $("#subir-boton").hidden = scrollY < innerHeight * 0.8; };
+addEventListener("scroll", verSubir, { passive: true });
+$("#subir-boton").addEventListener("click", () => scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));

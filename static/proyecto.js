@@ -406,7 +406,9 @@ function tipoVideo(f) {
   if (!fmt || NOMBRE_MODELO_VIDEO[fmt]) { mod = fmt; fmt = "final"; }   // <base>.mp4 o <base>_<modelo>.mp4: montaje final
   const t = { final: ["🖥️", "Montaje final", "1080p · 24 fps"], estandar: ["📺", "Estándar", "24 fps"], borrador: ["✏️", "Borrador", "480p"],
     video: ["🧪", "Animatic con vídeo", "480p"] }[fmt] || ["🎬", fmt, ""];
-  const modelo = fmt === "video" || (fmt === "final" && !mod) ? null : NOMBRE_MODELO_VIDEO[mod || CFG.modelo_video] || mod;
+  // los borradores antiguos sin modelo en el nombre son de Wan; «Montar» puede mezclar modelos y no lo lleva
+  const id = ["borrador", "estandar"].includes(fmt) ? mod || "wan22" : fmt === "final" ? mod : null;
+  const modelo = id ? NOMBRE_MODELO_VIDEO[id] || id : null;
   return { fmt, icono: t[0], nombre: t[1], calidad: t[2], modelo };
 }
 
@@ -423,9 +425,8 @@ function pintarVideos(c) {
     const lista = vids.filter((v) => v.estilo === e).map((f) => ({ f, t: tipoVideo(f) }))
       .sort((a, b) => (RANGO_VIDEO[a.t.fmt] ?? 9) - (RANGO_VIDEO[b.t.fmt] ?? 9) || b.f.mtime - a.f.mtime);
     const fichas = lista.map(({ f, t }) => `<div class="vid-ficha f-${esc(t.fmt)}">
-        <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}</div>
-        <div class="vf-pie"><div class="vf-tit"><span class="vf-ic">${t.icono}</span><b>${esc(t.nombre)}</b>
-          ${t.modelo ? `<span class="vf-modelo">${esc(t.modelo)}</span>` : ""}</div>
+        <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}${selloModelo(t.modelo)}</div>
+        <div class="vf-pie"><div class="vf-tit"><span class="vf-ic">${t.icono}</span><b>${esc(t.nombre)}</b></div>
           <div class="fila entre"><span class="suave pequeño">${esc(t.calidad)}${t.calidad ? " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</span>
             <span class="salida-acc">${f.srt ? `<a class="mini bajar" href="${urlArchivo(slug, { ruta: f.srt, v: f.v })}" download title="Subtítulos (.srt)">💬 .srt</a>` : ""}
             <a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar (${megas(f.bytes)})">⬇️</a></span></div>
@@ -495,6 +496,9 @@ function campoHTML(c, paso) {
       return filaCampo("Calidad", sel("formato", fs.map((f) => [f, `${f[0].toUpperCase()}${f.slice(1)} · ${FORMATOS_AYUDA[f]?.[1] || ""}`]), CFG.formato_mejora, "Calidad"),
         paso?.etapa === "acabado" ? "Estándar solo añade fluidez (24 fps); final añade fluidez y resolución (1080p)." : "Resolución de salida: usa lo mejor que haya de cada plano (mira la vista previa).");
     }
+    case "herramienta": return filaCampo("Herramienta", `<div class="cajas">${MODELOS.montaje.map((m) => { const [, n, sub] = /^([^(]+?)\s*(?:\((.*)\))?$/.exec(m.n) || [m.n, m.n];
+      return `<label class="caja"><input type="radio" checked><span><b>${esc(n)}</b>${sub ? `<strong>${esc(sub[0].toUpperCase() + sub.slice(1))}</strong>` : ""}<small>${esc(m.uso)}</small><small>Tarda: ${esc(m.t)}</small></span></label>`; }).join("")}</div>`,
+      "El programa que une todas las piezas del corto. Trabaja en este equipo; no hay otro que elegir.");
     case "escalador_corto": return `<div class="solo-final" hidden>${modelosCampo("escalado", "Escalador")}</div>`;
     case "escalador": return filaCampo("Escalador", sel("escalador", [["esrgan", "Real-ESRGAN (rápido, 2D)"], ["seedvr2", "SeedVR2 (textura, lento)"]], datos.estilo?.escalador || CFG.escalador, "Escalador"),
       "Qué clips acabados usar si los hay de los dos. Solo cuenta en calidad final (1080p).");
@@ -1095,8 +1099,11 @@ const modeloDe = (clave, t) => motorVoz(clave, t.workflow)?.replace("🗣 ", "")
 /* lo que dura el clip de un plano */
 const durClip = (clave) => etiquetaDuracion(planosDe().find((x) => x.id === clave.split("/")[1]) || {});
 
+/* el modelo, sobre la propia imagen o vídeo */
+const selloModelo = (m) => (m ? `<span class="mod-img" title="Modelo con el que se hizo">${esc(m)}</span>` : "");
+
 function tomaHTML(it, t) {
-  const slug = datos.slug, a = t.archivo, elegida = it.elegida === t.id;
+  const slug = datos.slug, a = t.archivo, elegida = it.elegida === t.id, modelo = modeloDe(it.clave, t);
   let media;
   if (a && a.existe && a.tipo === "audio") {
     media = `<div class="audio-caja">${t.texto ? `<div class="texto pequeño">“${esc(t.texto.trim())}”</div>` : ""}
@@ -1104,12 +1111,12 @@ function tomaHTML(it, t) {
   } else if (a && a.existe && (a.tipo === "imagen" || a.tipo === "video")) {
     const retrato = it.clave.startsWith("ref/") ? " retrato" : "";
     media = `<div class="media${retrato}" data-ver="${esc(it.clave)}|${t.id}"><img loading="lazy" src="${urlMini(slug, a)}" alt="${esc(it.clave)} t${t.id}">
-      ${a.tipo === "video" ? `<span class="play">▶</span>${durClip(it.clave)}` : ""}</div>`;
+      ${a.tipo === "video" ? `<span class="play">▶</span>${durClip(it.clave)}` : ""}${selloModelo(modelo)}</div>`;
   } else {
     media = `<div class="media sin">${t.borrada ? "archivo borrado del disco" : t.estado === "error" ? "⚠ " + esc((t.error || "error").slice(0, 160)) : a && !a.existe ? "archivo no encontrado" : esc(ESTADOS[t.estado]?.[1] || t.estado)}</div>`;
   }
   const est = elegida ? "elegida" : t.estado, [, nom, ayuda] = ESTADOS[est] || ["", est, ""];
-  const modelo = modeloDe(it.clave, t), extra = [modelo && `<span class="mod">${esc(modelo)}</span>`, t.tam && esc(t.tam.replace("x", " × "))].filter(Boolean).join("");
+  const conImagen = a?.existe && a.tipo !== "audio", extra = [modelo && !conImagen && `<span class="mod">${esc(modelo)}</span>`, t.tam && esc(t.tam.replace("x", " × "))].filter(Boolean).join("");
   const tecnico = [t.duracion_s ? `Se generó en ${Math.round(t.duracion_s)} s` : "", t.wer != null && t.wer !== "" ? `Palabras mal leídas (WER): ${Math.round(parseFloat(t.wer) * 100)} %` : ""].filter(Boolean).join(" · ");
   const libre = !datos.trabajo, ref = `${esc(it.clave)}|${t.id}`;
   const puede = t.estado !== "descartada" && t.estado !== "encolada" && libre;
@@ -1132,17 +1139,10 @@ async function pintarGuion(c) {
   if (g && vista.sub === "escenas") { c.innerHTML = guionEscenas(g); return; }
   if (vista.sub === "json") return pintarJson(c);
   if (!g) return pintarAsistenteGuion(c);
-  const indic = enc ? [enc.notas, ...(enc.indicaciones || [])].filter(Boolean) : [];
-  const gen = enc?.guion;
-  const encargo = enc ? `<section class="sec-guion"><h3>Lo que pediste</h3>${tablaDatos([["trabajos", "Duración", enc.duracion_objetivo_s && `${enc.duracion_objetivo_s} s`], ["proyectos", "Escenas", enc.escenas],
-      ["estilo", "Estilo", enc.estilo && (CFG.estilos.find((e) => e.id === enc.estilo)?.nombre || enc.estilo)], ["voz", "Voz", enc.con_voz != null && (enc.con_voz ? "con narración" : "sin voz")],
-      ["escribir", "Guionista", gen && `${NOMBRE_MOTOR[gen.motor] || gen.motor} ${gen.modelo}`]])}
-      ${indic.map((x) => `<p class="cita">${esc(x)}</p>`).join("")}</section>` : "";
   c.innerHTML = `
     <details class="ayuda-p"><summary>${icono("info")}Cómo funciona</summary><div>El <b>guion de planos</b> (<code>shots.json</code>) traduce el relato a lo que se va a generar: quién aparece y
       cómo es, dónde ocurre, y cada plano con su duración, encuadre, acción, prompt de imagen, movimiento y narración. Todo lo demás sale de aquí.</div></details>
-    ${guionGeneral(g)}
-    ${encargo}
+    ${guionGeneral(g, enc)}
     ${datos.relato ? `<details class="tarjeta relato-original"><summary>${icono("api")}Relato original <span class="suave">${datos.relato.split(/\s+/).length} palabras</span></summary><div class="relato">${esc(datos.relato)}</div></details>` : ""}
     ${rehacerGuionHTML()}`;
   montarRehacerGuion(c);
@@ -1192,18 +1192,31 @@ function mb(icono, nombre, valor, html = false) {
 }
 
 /* tabla de datos con un icono por fila: [icono, nombre, valor] */
-const tablaDatos = (filas) => `<dl class="po-datos ancha">${filas.filter(([, , v]) => v).map(([ic, n, v, t]) => `<div ${t ? `title="${esc(t)}"` : ""}>${icono(ic)}<dt>${n}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
 const IDIOMAS = { es: "español", en: "inglés", fr: "francés", it: "italiano", pt: "portugués", de: "alemán", ca: "catalán", gl: "gallego", eu: "euskera" };
 
-function guionGeneral(g) {
-  const planos = planosDe(), suma = planos.reduce((s, p) => s + p.duracion_s, 0);
-  return tablaDatos([["trabajos", "Duración", `${suma} s${suma === g.duracion_objetivo_s ? "" : ` (el objetivo son ${g.duracion_objetivo_s} s)`}`],
-    ["proyectos", "Estructura", `${g.escenas.length} escena${g.escenas.length === 1 ? "" : "s"}, ${planos.length} planos`],
-    ["estilo", "Estilo principal", CFG.estilos.find((e) => e.id === g.estilo)?.nombre || g.estilo, "El estilo con el que se creó; puedes probar otros desde la cabecera"],
-    ["idioma", "Idioma", IDIOMAS[g.idioma] || g.idioma],
-    ["voz", "Narrador", g.con_voz === false ? "sin voz" : `${g.narrador.voz}${g.narrador.tono_general ? `, tono ${g.narrador.tono_general}` : ""}`],
-    ["audio", "Música", g.musica_global],
-    ["etiqueta", "Etiquetas musicales", [g.musica_tags, g.musica_bpm && g.musica_bpm + " bpm", g.musica_tonalidad].filter(Boolean).join(", ")]]);
+/* la ficha de la película: lo que hay en el guion y, donde no coincide, lo que se pidió en el encargo */
+function guionGeneral(g, enc) {
+  const planos = planosDe(), suma = Math.round(planos.reduce((t, p) => t + p.duracion_s, 0)), nEsc = g.escenas.length;
+  const estiloDe = (id) => CFG.estilos.find((e) => e.id === id)?.nombre || id;
+  const pedida = enc?.duracion_objetivo_s || g.duracion_objetivo_s, gen = enc?.guion;
+  const sub = (id) => `#/p/${encodeURIComponent(datos.slug)}/guion.${id}`;
+  const foto = (ic, n, uno, varios, ir, nota = "") => `<li><a href="${sub(ir)}" title="Ver ${esc(varios)}">${icono(ic)}<b>${n}</b><span>${n === 1 ? uno : varios}</span>${nota ? `<small>${esc(nota)}</small>` : ""}</a></li>`;
+  const tira = `<li class="ft-dur" title="${suma} segundos sumando todos los planos"><span>Duración</span><b>${reloj(suma)}</b><small>${pedida && Math.abs(pedida - suma) >= 1 ? `pediste ${reloj(pedida)}` : "minutos"}</small></li>`
+    + foto("proyectos", nEsc, "escena", "escenas", "escenas", enc?.escenas && enc.escenas !== nEsc ? `pediste ${enc.escenas}` : "") + foto("storyboard", planos.length, "plano", "planos", "escenas")
+    + foto("referencias", g.personajes.length, "personaje", "personajes", "personajes") + foto("lugar", g.localizaciones.length, "localización", "localizaciones", "localizaciones");
+  const etqs = [...(g.musica_tags || "").split(",").map((x) => x.trim()), g.musica_bpm && `${g.musica_bpm} bpm`, g.musica_tonalidad].filter(Boolean);
+  const indic = enc ? [enc.notas, ...(enc.indicaciones || [])].filter(Boolean) : [];
+  const vozPedida = enc?.con_voz != null && enc.con_voz !== (g.con_voz !== false) ? ` (pediste ${enc.con_voz ? "con narración" : "sin voz"})` : "";
+  const filas = [
+    ["estilo", "Estilo principal", esc(estiloDe(g.estilo) + (enc?.estilo && enc.estilo !== g.estilo ? ` (pediste ${estiloDe(enc.estilo)})` : "")), "El estilo con el que se creó; puedes probar otros desde la cabecera"],
+    ["idioma", "Idioma", esc(IDIOMAS[g.idioma] || g.idioma)],
+    ["voz", "Narrador", esc((g.con_voz === false ? "sin voz" : `${g.narrador.voz}${g.narrador.tono_general ? `, tono ${g.narrador.tono_general}` : ""}`) + vozPedida)],
+    ["audio", "Música", [g.musica_global && esc(g.musica_global), etqs.length && `<span class="fg-etqs">${etqs.map((x) => `<span>${esc(x)}</span>`).join("")}</span>`].filter(Boolean).join("")],
+    ["escribir", "Guionista", gen && esc(`${NOMBRE_MOTOR[gen.motor] || gen.motor} ${gen.modelo}`)],
+    ["chat", "Tus indicaciones", indic.map((x) => `<p class="cita">${esc(x)}</p>`).join("")],
+  ];
+  return `<section class="tarjeta ficha-guion"><ul class="fg-tira">${tira}</ul>
+    <dl class="po-datos ancha">${filas.filter(([, , v]) => v).map(([ic, n, v, t]) => `<div ${t ? `title="${esc(t)}"` : ""}>${icono(ic)}<dt>${n}</dt><dd>${v}</dd></div>`).join("")}</dl></section>`;
 }
 
 function guionPersonajes(g) {
@@ -1261,13 +1274,18 @@ function jsonArbol(texto) {
 }
 
 // ------------------------------------------------------------ pestaña montaje
+/* los subtítulos de un montaje: el .srt que se llama igual */
+const srtDe = (f) => (datos.finales || []).find((x) => x.ruta === f.ruta.replace(/\.[^.]+$/, ".srt"));
 function salidaHTML(f, etiqueta) {
   const slug = datos.slug, borrar = datos.trabajo ? "" : `<button class="mini borrar" data-borrar-salida="${esc(f.ruta)}" title="Borrar del disco" aria-label="Borrar ${esc(f.nombre)}">${icono("borrar")}</button>`;
-  const bajar = `<a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar a este equipo (${megas(f.bytes)})">Descargar</a>`;
+  const bajar = `<a class="mini bajar" href="${urlArchivo(slug, f)}" download="${esc(f.nombre)}" title="Descargar a este equipo (${megas(f.bytes)})">${icono("bajar")}Vídeo</a>`;
+  const srt = f.tipo === "video" && srtDe(f), modelo = f.tipo === "video" && tipoVideo({ ...f, base: datos.estilo.base_salida }).modelo;
+  const bajarSrt = srt ? `<a class="mini bajar" href="${urlArchivo(slug, srt)}" download="${esc(srt.nombre)}" title="Descargar los subtítulos (${esc(srt.nombre)})">${icono("bajar")}Subtítulos</a>` : "";
   if (f.tipo === "video") return `<div class="tarjeta salida">
-      <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}</div>
-      <div class="fila entre"><b>${esc(f.nombre)}</b><span class="salida-acc">${bajar}${borrar}</span></div>
-      <div class="suave pequeño">${etiqueta ? esc(etiqueta) + " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</div></div>`;
+      <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}${selloModelo(modelo)}</div>
+      <b class="salida-nom">${esc(f.nombre)}</b>
+      <div class="suave pequeño">${etiqueta ? esc(etiqueta) + " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</div>
+      <div class="salida-acc">${bajar}${bajarSrt}${borrar}</div></div>`;
   if (f.tipo === "imagen") return `<div class="tarjeta salida"><a href="${urlArchivo(slug, f)}" target="_blank">
       <img loading="lazy" src="${urlMini(slug, f, 480)}" style="width:100%"></a>
       <div class="fila entre"><span class="pequeño">${esc(f.nombre)}</span>${borrar}</div><div class="suave pequeño">${esc(hace(f.mtime))}</div></div>`;
@@ -1281,27 +1299,27 @@ function pintarMontaje(c) {
   const anim = datos.finales.filter(esAnimatic), fin = datos.finales.filter((f) => !esAnimatic(f));
   const hojas = datos.revision.filter((f) => f.tipo === "imagen");
   const lista = (fs, etq, vacio) => {
-    const vids = fs.filter((f) => f.tipo !== "otro" && f.tipo !== "audio"), otros = fs.filter((f) => !vids.includes(f));
+    const vids = fs.filter((f) => f.tipo !== "otro" && f.tipo !== "audio"), conVideo = new Set(vids.map((f) => srtDe(f)?.ruta));
+    const otros = fs.filter((f) => !vids.includes(f) && !conVideo.has(f.ruta));  // los subtítulos con vídeo van en su ficha
     return `<div class="finales">${vids.map((f) => salidaHTML(f, etq(f))).join("") || `<p class="vacio pequeño">${vacio}</p>`}</div>
-      ${otros.length ? `<div class="fila pequeño otros-salida">Subtítulos y otros: ${otros.map((f) => salidaHTML(f)).join("")}</div>` : ""}`;
+      ${otros.length ? `<div class="fila pequeño otros-salida">Otros archivos: ${otros.map((f) => salidaHTML(f)).join("")}</div>` : ""}`;
   };
   const sec = (form, cab, cuerpo, hay) => {  // si ya hay algo montado, va primero
     const partes = [`<div class="lanzador">${form}</div>`, `<div class="resultados"><div class="resultados-cab"><span class="rc-tit">${cab}</span></div>${cuerpo}</div>`];
     return `<section class="paso-bloque">${(hay ? partes.reverse() : partes).join("")}</section>`;
   };
-  const herramienta = `<div class="modelos-campo suelto">${modelosCampo("montaje", "Herramienta")}</div>`;
   let cuerpo;
   if (vista.sub === "final") {
-    cuerpo = sec(formLanzar("Montar el corto", base("assemble"), ["calidad_montaje", "escalador_montaje", "subtitulos_quemados"], "Montar",
+    cuerpo = sec(formLanzar("Montar el corto", base("assemble"), ["calidad_montaje", "escalador_montaje", "subtitulos_quemados", "herramienta"], "Montar",
         { desc: "Une el mejor clip de cada plano con la voz, la música y los subtítulos." },
         `<div class="previsto">${PREVISTO.slug === slug ? PREVISTO.html : PREVISTO.cargando}</div>`),
-      "Montajes", lista(fin, (f) => /_(borrador|estandar)(_[a-z0-9]+)?\./.test(f.nombre) ? "corto automático" : "montaje final", "Aún no hay montaje final."), fin.length) + herramienta;
+      "Montajes", lista(fin, (f) => /_(borrador|estandar|wan22|ltx25)(_[a-z0-9]+)?\./.test(f.nombre) ? "corto automático" : "montaje final", "Aún no hay montaje final."), fin.length);
   } else if (vista.sub === "hojas") {
     cuerpo = sec(formLanzar("Nueva hoja de contacto", base("contact"), ["etapa_contact"], "Generar", { desc: "Todas las versiones de una etapa en una sola imagen." }),
       "Hojas de contacto", `<div class="rejilla">${hojas.map((f) => salidaHTML(f)).join("") || '<p class="vacio pequeño">No hay hojas.</p>'}</div>`, hojas.length);
   } else {
-    cuerpo = sec(formLanzar("Montar un animatic", base("animatic"), ["sin_subtitulos", "sin_video"], "Montar", { desc: "Prueba rápida con los clips elegidos o, si aún no hay, con los fotogramas." }),
-      "Animatics", lista(anim, (f) => f.nombre.includes("_video") ? "con clips de vídeo" : "con fotogramas", "Aún no hay animatics."), anim.length) + herramienta;
+    cuerpo = sec(formLanzar("Montar un animatic", base("animatic"), ["sin_subtitulos", "sin_video", "herramienta"], "Montar", { desc: "Prueba rápida con los clips elegidos o, si aún no hay, con los fotogramas." }),
+      "Animatics", lista(anim, (f) => f.nombre.includes("_video") ? "con clips de vídeo" : "con fotogramas", "Aún no hay animatics."), anim.length);
   }
   c.innerHTML = ayudaHTML(INTRO.montaje) + cuerpo;
   activarForms(c);
@@ -1367,7 +1385,17 @@ function previstoHTML(r) {
 // --------------------------------------------------------- acciones de tomas
 /* visor flotante de una toma: imagen/vídeo/audio grande, sus datos y las mismas acciones que en la tarjeta
    (elegir, descartar, borrar), con anterior/siguiente por las tomas visibles de la pestaña (también con ← →) */
-const VISOR = { clave: null, tid: null, idx: 0 };
+const VISOR = { clave: null, tid: null, idx: 0, mas: false };  // mas: «Prompt y archivo» desplegado, se recuerda al pasar de una a otra
+/* «vid/E01_P02» → ["Plano E01_P02", "Vídeo"] */
+const TIPO_CLAVE = { ref: "Personaje", loc: "Localización", kf: "Fotograma", kf_fin: "Fotograma final", vid: "Vídeo", int: "Vídeo interpolado", acab: "Vídeo acabado", musica: "Música", voz: "Voz", nar: "Narración", dlg: "Diálogo" };
+const VISTA_REF = { tres_cuartos: "tres cuartos", perfil: "perfil" };
+function nombreClave(clave) {
+  const [tipo, id, vistaRef] = clave.split("/"), g = datos.guion;
+  if (tipo === "musica") return ["Música", "Todo el corto"];
+  const x = tipo === "loc" ? g?.localizaciones.find((l) => l.id === id) : ["ref", "voz"].includes(tipo) ? g?.personajes.find((p) => p.id === id) : null;
+  const nombre = x?.nombre || (id === "narrador" ? "Narrador" : planosDe().some((p) => p.id === id) ? `Plano ${id}` : id[0].toUpperCase() + id.slice(1).replaceAll("_", " "));
+  return [nombre, [TIPO_CLAVE[tipo] || tipo, VISTA_REF[vistaRef]].filter(Boolean).join(", ")];
+}
 const listaVisor = () => [...new Set([...document.querySelectorAll("#contenido [data-ver]")].map((e) => e.dataset.ver))];
 
 function verToma(clave, tid) {
@@ -1378,33 +1406,41 @@ function verToma(clave, tid) {
   const a = t.archivo, url = a?.existe ? urlArchivo(datos.slug, a) : null;
   const media = !url ? `<div class="visor-vacio">${t.borrada ? "Archivo borrado del disco" : "Sin archivo"}</div>`
     : a.tipo === "video" ? `<video controls autoplay loop src="${url}"></video>`
-    : a.tipo === "audio" ? `<audio controls autoplay src="${url}"></audio>` : `<img src="${url}">`;
-  const elegida = it.elegida === tid && t.estado === "hecha", libre = !datos.trabajo;
-  const est = elegida ? "elegida" : t.estado, [ico, nom, ayuda] = ESTADOS[est] || ["", est, ""];
+    : a.tipo === "audio" ? `<div class="visor-audio">${t.texto ? `<p class="cita">“${esc(t.texto.trim())}”</p>` : ""}<audio controls autoplay src="${url}"></audio></div>` : `<img src="${url}" alt="">`;
+  const elegida = it.elegida === tid && t.estado === "hecha", libre = !datos.trabajo, ref = `${esc(clave)}|${esc(tid)}`;
+  const est = elegida ? "elegida" : t.estado, [, nom, ayuda] = ESTADOS[est] || ["", est, ""];
   const puede = t.estado !== "descartada" && t.estado !== "encolada" && libre;
-  const acciones = [
-    elegida ? (it.eleccion === "auto" ? '<span class="suave pequeño">elegida automáticamente (la primera hecha)</span>' : "")
-      : t.estado === "hecha" ? `<button class="mini" data-elegir="${esc(clave)}|${esc(tid)}" ${libre ? "" : "disabled"}>⭐ Elegir</button>` : "",
-    puede ? `<button class="mini sec" data-descartar="${esc(clave)}|${esc(tid)}">✖ Descartar</button>` : "",
-    a?.existe && libre ? `<button class="mini borrar" data-borrar="${esc(clave)}|${esc(tid)}" title="Borrar el archivo del disco">${icono("borrar")} Borrar</button>` : "",
-    !libre ? '<span class="suave pequeño">hay un trabajo en curso: acciones bloqueadas</span>' : "",
+  const acciones = !libre ? '<span class="suave pequeño">Hay un trabajo en curso: no se puede elegir ni borrar</span>' : [
+    a?.existe ? `<button class="mini visor-borrar" data-borrar="${ref}" title="Borrar el archivo del disco, para siempre">${icono("borrar")}Borrar</button>` : "",
+    puede ? `<button class="mini sec" data-descartar="${ref}" title="No se usará; el archivo se conserva">Descartar</button>` : "",
+    !elegida && t.estado === "hecha" ? `<button class="mini pral" data-elegir="${ref}">${icono("hecho")}Elegir</button>` : "",
   ].join("");
   const pos = i >= 0 ? i : VISOR.idx, n = lista.length;
-  const filas = [["Estado", `${ico} ${nom}`], ["Semilla", t.seed], ["Modelo", t.modelo], ["Escalador", t.escalador],
-    ["Tamaño", t.tam], ["Origen", t.origen], ["WER", t.wer != null && t.wer !== "" ? `${Math.round(parseFloat(t.wer) * 100)} %` : null],
-    ["Máquina", t.instancia], ["Workflow", t.workflow], ["Tiempo de generación", t.duracion_s ? `${t.duracion_s} s` : null],
-    ["Motivo", t.motivo], ["Archivo", a?.ruta]].filter(([, v]) => v != null && v !== "");
+  const [nombre, tipo] = nombreClave(clave);
+  const dato = (ic, etq, v) => (v != null && v !== "" ? `<li title="${esc(etq)}">${icono(ic)}<span class="vd-et">${esc(etq)}</span><b>${esc(v)}</b></li>` : "");
+  const badges = [dato("generar", "Modelo", modeloDe(clave, t)), dato("pantalla", "Tamaño", t.tam?.replace("x", " × ")),
+    dato("trabajos", "Generada en", t.duracion_s ? `${Math.round(t.duracion_s)} s` : null), dato("gpu", "Máquina", t.instancia), dato("etiqueta", "Semilla", t.seed),
+    dato("onda", "Palabras mal leídas", t.wer != null && t.wer !== "" ? `${Math.round(parseFloat(t.wer) * 100)} %` : null)].join("");
+  const mas = [["Archivo", a?.ruta], ["Workflow", t.workflow], ["Escalador", t.escalador], ["Origen", t.origen]].filter(([, v]) => v != null && v !== "");
+  const nav = (d, no, etq, ic) => `<button class="visor-nav ${d < 0 ? "ant" : "sig"}" data-visor-mover="${d}" ${no ? "disabled" : ""} title="${etq}" aria-label="${etq}">${icono(ic)}</button>`;
   $("#visor-cuerpo").innerHTML = `
-    <div class="visor-cab">
-      <button class="visor-nav" data-visor-mover="-1" ${i >= 0 && i === 0 || !n ? "disabled" : ""} title="Anterior (←)">◀</button>
-      <div class="visor-tit"><b>${esc(clave)} · toma ${esc(tid)}</b> ${chip(`${ico} ${nom}`, est, ayuda)}
-        ${n ? `<span class="suave pequeño">${i >= 0 ? pos + 1 : "–"} / ${n}</span>` : ""}</div>
-      <div class="visor-acc">${acciones}</div>
-      <button class="visor-nav" data-visor-mover="1" ${(i >= 0 ? i >= n - 1 : VISOR.idx >= n) || !n ? "disabled" : ""} title="Siguiente (→)">▶</button>
+    <header class="visor-cab">
+      <div class="visor-tit"><h3>${esc(nombre)}</h3><span class="suave">${esc(tipo)} · versión ${esc(tid)}</span></div>
+      ${n ? `<span class="visor-cuenta">${i >= 0 ? pos + 1 : "–"} / ${n}</span>` : ""}
+      <form method="dialog"><button class="visor-x" aria-label="Cerrar" title="Cerrar (Esc)">×</button></form>
+    </header>
+    <div class="visor-media ${a?.tipo === "audio" ? "solo-audio" : ""}">
+      ${nav(-1, !n || i === 0, "Anterior (←)", "anterior")}${media}${nav(1, !n || (i >= 0 ? i >= n - 1 : VISOR.idx >= n), "Siguiente (→)", "siguiente")}
     </div>
-    <div class="visor-media">${media}</div>
-    <div class="meta"><table>${filas.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>
-    ${t.prompt ? `<details><summary>Prompt</summary><pre>${esc(t.prompt)}</pre></details>` : ""}</div>`;
+    <footer class="visor-pie">
+      <div class="visor-fila"><ul class="visor-datos"><li class="vd-estado ${esc(est)}" title="${esc(ayuda + (elegida && it.eleccion === "auto" ? " Se eligió sola: es la primera hecha." : ""))}"><b>${esc(nom[0].toUpperCase() + nom.slice(1))}</b></li>${badges}</ul>
+        <div class="visor-acc">${acciones}</div></div>
+      ${t.motivo ? `<p class="visor-motivo"><b>Motivo:</b> ${esc(t.motivo)}</p>` : ""}${t.estado === "error" && t.error ? `<p class="visor-motivo mal">${esc(t.error)}</p>` : ""}
+      ${mas.length || t.prompt ? `<details class="visor-mas" ${VISOR.mas ? "open" : ""}><summary>${t.prompt ? "Prompt y archivo" : "Archivo"}</summary>
+        ${t.prompt ? `<p class="visor-prompt">${esc(t.prompt)}</p>` : ""}
+        <dl>${mas.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl></details>` : ""}
+    </footer>`;
+  $("#visor-cuerpo .visor-mas")?.addEventListener("toggle", (e) => { VISOR.mas = e.target.open; });
   if (!$("#visor").open) $("#visor").showModal();
 }
 
@@ -1449,7 +1485,11 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   const mov = ev.target.closest("[data-visor-mover]");
-  if (mov) return moverVisor(Number(mov.dataset.visorMover));
+  if (mov) {
+    moverVisor(Number(mov.dataset.visorMover));
+    $(`#visor [data-visor-mover="${mov.dataset.visorMover}"]:not(:disabled)`)?.focus();  // se ha vuelto a pintar: que el teclado siga ahí
+    return;
+  }
   const ver = ev.target.closest("[data-ver]");
   if (ver) { const [c, t] = ver.dataset.ver.split("|"); return verToma(c, t); }
   const el = ev.target.closest("[data-elegir]");
@@ -1481,10 +1521,11 @@ document.addEventListener("click", async (ev) => {
   }
   const bs = ev.target.closest("[data-borrar-salida]");
   if (bs) {
-    const ruta = bs.dataset.borrarSalida;
-    if ((await preguntar({ titulo: "Borrar del disco", texto: `Se borra ${ruta} para siempre (no va a la papelera). Se puede volver a generar con su botón.`, ok: "Borrar", tono: "mal" })) === null) return;
+    const ruta = bs.dataset.borrarSalida, srt = /\.srt$/.test(ruta) ? null : srtDe({ ruta });
+    if ((await preguntar({ titulo: "Borrar del disco", texto: `Se borra ${ruta}${srt ? " y sus subtítulos" : ""} para siempre (no va a la papelera). Se puede volver a generar con su botón.`, ok: "Borrar", tono: "mal" })) === null) return;
     try {
       await api("DELETE", `/api/proyectos/${encodeURIComponent(datos.slug)}/salida?ruta=${encodeURIComponent(ruta)}`);
+      if (srt) await api("DELETE", `/api/proyectos/${encodeURIComponent(datos.slug)}/salida?ruta=${encodeURIComponent(srt.ruta)}`);
       avisar(`Borrado ${ruta}`);
       await recargarProyecto();
     } catch (e) { avisar(e.message, true); }
