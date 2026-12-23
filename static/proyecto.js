@@ -425,7 +425,7 @@ function pintarVideos(c) {
     const lista = vids.filter((v) => v.estilo === e).map((f) => ({ f, t: tipoVideo(f) }))
       .sort((a, b) => (RANGO_VIDEO[a.t.fmt] ?? 9) - (RANGO_VIDEO[b.t.fmt] ?? 9) || b.f.mtime - a.f.mtime);
     const fichas = lista.map(({ f, t }) => `<div class="vid-ficha f-${esc(t.fmt)}">
-        <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}${selloModelo(t.modelo)}</div>
+        ${cajaVideo(f, t.modelo)}
         <div class="vf-pie"><div class="vf-tit"><span class="vf-ic">${t.icono}</span><b>${esc(t.nombre)}</b></div>
           <div class="fila entre"><span class="suave pequeño">${esc(t.calidad)}${t.calidad ? " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</span>
             <span class="salida-acc">${f.srt ? `<a class="mini bajar" href="${urlArchivo(slug, { ruta: f.srt, v: f.v })}" download title="Subtítulos (.srt)">💬 .srt</a>` : ""}
@@ -1101,6 +1101,9 @@ const durClip = (clave) => etiquetaDuracion(planosDe().find((x) => x.id === clav
 
 /* el modelo, sobre la propia imagen o vídeo */
 const selloModelo = (m) => (m ? `<span class="mod-img" title="Modelo con el que se hizo">${esc(m)}</span>` : "");
+/* un vídeo montado: parado enseña ▶, modelo y duración, como las tarjetas; los controles salen al darle, para que nada los tape */
+const cajaVideo = (f, modelo) => `<div class="vid-caja"><video preload="none" poster="${urlMini(datos.slug, f, 640)}" src="${urlArchivo(datos.slug, f)}"></video>
+  <button type="button" class="vid-play" data-reproducir aria-label="Reproducir ${esc(f.nombre)}"><span class="play">▶</span></button>${etiquetaDuracion(f)}${selloModelo(modelo)}</div>`;
 
 function tomaHTML(it, t) {
   const slug = datos.slug, a = t.archivo, elegida = it.elegida === t.id, modelo = modeloDe(it.clave, t);
@@ -1282,7 +1285,7 @@ function salidaHTML(f, etiqueta) {
   const srt = f.tipo === "video" && srtDe(f), modelo = f.tipo === "video" && tipoVideo({ ...f, base: datos.estilo.base_salida }).modelo;
   const bajarSrt = srt ? `<a class="mini bajar" href="${urlArchivo(slug, srt)}" download="${esc(srt.nombre)}" title="Descargar los subtítulos (${esc(srt.nombre)})">${icono("bajar")}Subtítulos</a>` : "";
   if (f.tipo === "video") return `<div class="tarjeta salida">
-      <div class="vid-caja"><video controls preload="none" poster="${urlMini(slug, f, 640)}" src="${urlArchivo(slug, f)}"></video>${etiquetaDuracion(f)}${selloModelo(modelo)}</div>
+      ${cajaVideo(f, modelo)}
       <b class="salida-nom">${esc(f.nombre)}</b>
       <div class="suave pequeño">${etiqueta ? esc(etiqueta) + " · " : ""}${megas(f.bytes)} · ${esc(hace(f.mtime))}</div>
       <div class="salida-acc">${bajar}${bajarSrt}${borrar}</div></div>`;
@@ -1482,6 +1485,16 @@ document.addEventListener("click", async (ev) => {
     } catch (e) {
       avisar(e.message, true);
     }
+    return;
+  }
+  const rep = ev.target.closest("[data-reproducir]");
+  if (rep) {
+    const caja = rep.closest(".vid-caja"), v = caja.querySelector("video");
+    caja.classList.add("viendo");
+    v.controls = true;
+    v.onended = () => { if (document.fullscreenElement) return; v.controls = false; caja.classList.remove("viendo"); v.load(); };  // vuelve a la portada
+    v.focus();
+    v.play().catch((e) => { if (e.name !== "AbortError") avisar("No se pudo reproducir el vídeo", true); });
     return;
   }
   const mov = ev.target.closest("[data-visor-mover]");

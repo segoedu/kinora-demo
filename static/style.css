@@ -403,6 +403,7 @@ pre.log.diag { max-height: 24rem; }
 .po-pantalla { aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: var(--gris-2); display: grid; place-items: center; }
 .po-pantalla video, .po-pantalla img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .po-pantalla video { background: #000; object-fit: contain; }
+.po-pantalla video::-webkit-media-controls-panel { box-sizing: border-box; padding-bottom: 8px; }  /* que los controles no se peguen al borde redondeado */
 .po-datos { margin: 0; font-size: .89rem; }
 .po-datos div { display: grid; grid-template-columns: 6.5rem 1fr; gap: .5rem; padding: .55rem 0; border-bottom: 1px solid var(--linea); }
 .po-datos dt { color: var(--suave); }
@@ -758,7 +759,7 @@ textarea.codigo { min-height: 60vh; line-height: 1.4; tab-size: 2; margin-top: .
 
 /* ------------------------------------------------------------ montaje */
 .finales { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
-.finales video { width: 100%; border-radius: 5px; background: #000; margin-bottom: .4rem; }
+.finales video { width: 100%; border-radius: 5px; background: #000; } .finales .vid-caja { margin-bottom: .6rem; }
 .salida { padding: .6rem; }
 .otros-salida { margin-top: .5rem; gap: .9rem; }
 .salida-otro { display: inline-flex; align-items: center; gap: .3rem; }
@@ -1491,9 +1492,11 @@ form:has([name=formato][value=final]:not(:checked)) .cajas-esc { opacity: .4; }
 .mod { border: 1px solid rgba(243,238,227,.6); border-radius: 5px; padding: .06rem .45rem; color: var(--tinta); font-size: .76rem; line-height: 1.45; }
 .vid-caja { position: relative; }
 .media .dur, .prev-media .dur, .vid-caja .dur { position: absolute; z-index: 1; right: .45rem; bottom: .45rem; background: rgba(10,9,8,.84); color: #fff; font-family: var(--rotulo); font-size: .8rem; letter-spacing: .02em; pointer-events: none; }
-.mod-img { position: absolute; z-index: 1; top: .45rem; left: .45rem; max-width: calc(100% - .9rem); padding: .08rem .5rem; border-radius: 5px; background: rgba(10,9,8,.84); color: #fff; font-size: .74rem; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.vid-caja .mod-img { top: .5rem; left: .5rem; }
-.vid-caja .dur { bottom: auto; top: .5rem; right: .5rem; }
+.mod-img { position: absolute; z-index: 1; bottom: .45rem; left: .45rem; max-width: calc(100% - 4.2rem); padding: .08rem .5rem; border-radius: 5px; background: rgba(10,9,8,.5); backdrop-filter: blur(3px); color: #fff; font-size: .74rem; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.vid-caja video { display: block; aspect-ratio: 16/9; background: #000; }  /* alto fijo: que no salte al empezar */
+button.vid-play { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; } button.vid-play:hover:not(:disabled) { background: rgba(10,9,8,.18); }
+button.vid-play:focus-visible { outline: 3px solid var(--ambar); outline-offset: -3px; } .vid-play .play { font-size: 2.6rem; }
+.vid-caja.viendo :is(.vid-play, .mod-img, .dur) { display: none; }
 .prev-media { position: relative; } .prev-media .dur { right: .2rem; bottom: .2rem; font-size: .68rem; padding: 0 .3rem; }
 /* cajas para elegir calidad y escalador */
 .cajas { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(0, 14.5rem)); gap: .7rem; }  /* todas del mismo tamaño, haya las que haya */
