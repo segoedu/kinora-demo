@@ -1664,7 +1664,7 @@ label.motor:has(input:checked) .motor-ic .ic { color: var(--curso); }
 .motor-ok { background: var(--ambar); color: #141414; }
 .pluma .ic { width: 2.2rem; height: 2.2rem; color: var(--curso); }
 .prop-dato > span { text-transform: none; letter-spacing: 0; font-size: .88rem; padding: 0; } .prop-dato .ic, .propuesta h4 .ic { width: 1.1rem; height: 1.1rem; vertical-align: -.2rem; margin-right: .4rem; color: var(--suave); }
-.asistente-form button .ic, .asistente-form .boton .ic, .sg-refrescar .ic, .maquina button .ic, .cont-cab button .ic, .trab-acc button .ic, .nube-tabla button .ic, .nube-uso button .ic, .fila > button .ic, button.n-bajar .ic { width: 1.05em; height: 1.05em; vertical-align: -.16em; margin-right: .4em; }
+.asistente-form button .ic, .asistente-form .boton .ic, .sg-refrescar .ic, .maquina button .ic, .cont-cab button .ic, .trab-acc button .ic, .nube-tabla button .ic, .nube-uso button .ic, [data-nube-desconectar] .ic, .fila > button .ic, button.n-bajar .ic { width: 1.05em; height: 1.05em; vertical-align: -.16em; margin-right: .4em; }
 
 /* trabajos */
 button.trab-cab { grid-template-columns: 1.6rem minmax(0, 1fr) auto 6rem 7rem 1.2rem; padding: .85rem 1.1rem; }
@@ -1680,12 +1680,14 @@ button.trab-cab { grid-template-columns: 1.6rem minmax(0, 1fr) auto 6rem 7rem 1.
 .nu-barra { display: block; height: 7px; border-radius: 4px; background: var(--gris-2); overflow: hidden; } .nu-barra i { display: block; height: 100%; background: var(--ok); }
 .nu-barra.ambar i { background: var(--ambar); } .nu-barra.rojo i { background: var(--mal); }
 .nu-cuenta { display: flex; align-items: center; gap: .5rem; font-size: .9rem; } .nu-cuenta .ic { width: 1.2rem; height: 1.2rem; color: var(--suave); }
-.nu-abrir { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: none; border-radius: 6px; background: none; color: var(--azul-t); } .nu-abrir:hover { background: var(--gris-2); } .nube-uso .nu-abrir .ic { width: 1.15rem; height: 1.15rem; margin: 0; color: inherit; }
+.nu-abrir { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: none; border-radius: 6px; background: none; color: var(--azul-t); } .nube-uso .nu-abrir:hover { background: var(--gris-2); color: var(--azul-t); } .nube-uso .nu-abrir .ic { width: 1.15rem; height: 1.15rem; margin: 0; color: inherit; }
 .nu-datos { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: auto; }
 .nu-dato { display: inline-flex; align-items: center; gap: .4rem; padding: .22rem .7rem; border: 1px solid var(--linea-2); border-radius: 99px; font-size: .82rem; color: var(--suave); } .nu-dato b { color: var(--tinta); }
-.nu-dato .ic { width: 1rem; height: 1rem; } .nu-dato.n-subir .ic { color: var(--curso); } .nu-dato.n-bajar .ic { color: var(--azul-t); } .nu-dato.ok .ic { color: var(--ok); }
+.nu-dato .ic { width: 1rem; height: 1rem; } .nu-dato.n-subir :is(.ic, b) { color: var(--curso); } .nu-dato.n-bajar :is(.ic, b) { color: var(--azul-t); } .nu-dato.ok .ic { color: var(--ok); }
 .nube-tabla.tarjeta { background: none; border: none; padding: 0; }
 .nube-tabla :is(th, td):nth-child(n+2) { text-align: center; } .nube-tabla td:nth-child(5) .fila { justify-content: center; }
+.nu-orden { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .35rem; margin: 0 -.35rem; border-radius: 4px; } .nube-tabla .nu-orden:is(:hover, :active, :focus) { background: none; box-shadow: none; filter: none; } .nube-tabla .nu-orden:hover, [aria-sort] .nu-orden { color: var(--tinta); } .nube-tabla .nu-orden:hover .ic { opacity: 1; } .nu-orden:focus-visible { outline: 2px solid var(--curso); }
+.nube-tabla .nu-orden .ic { width: .95rem; height: .95rem; margin: 0; opacity: .55; transition: transform .15s; } .nube-tabla [aria-sort] .nu-orden .ic { opacity: 1; color: var(--curso); } [aria-sort=ascending] .nu-orden .ic { transform: rotate(180deg); }
 .nu-est { display: inline-flex; align-items: center; gap: .45rem; font-size: .88rem; } .nu-est .ic { width: 1.15rem; height: 1.15rem; }
 .nu-est.ok { color: var(--ok); } .nu-est.n-subir { color: var(--curso); } .nu-est.n-bajar { color: var(--azul-t); } .nu-est.error { color: var(--mal); }
 button.n-bajar { color: #fff; }
@@ -1711,8 +1713,9 @@ button.n-bajar { color: #fff; }
 @media (max-width: 620px) {
   .nu-esp { flex: 1 1 100%; } .nu-datos { margin-left: 0; }
   .disponible span:not(.led) { display: none; } .disponible { padding: .55rem; }
-  .nube-tabla thead { display: none; } .nube-tabla :is(table, tbody) { display: block; }
-  .nube-tabla tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .3rem .6rem; padding: .8rem 0; border-bottom: 1px solid var(--linea-2); }
+  .nube-tabla :is(table, thead, tbody) { display: block; }
+  .nube-tabla thead tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .9rem; padding-bottom: .4rem; border-bottom: 1px solid var(--linea-2); } .nube-tabla th { padding: 0; border: none; } .nube-tabla th:last-child { display: none; }
+  .nube-tabla tbody tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .3rem .6rem; padding: .8rem 0; border-bottom: 1px solid var(--linea-2); }
   .nube-tabla td { padding: 0; border: none; } .nube-tabla td:nth-child(2) { text-align: left; } .nube-tabla td:nth-child(5) .fila { justify-content: flex-end; } .nube-tabla td:nth-child(1) { grid-column: 1 / -1; } .nube-tabla :is(td:nth-child(3), td:nth-child(4)) { display: none; }
 }
 

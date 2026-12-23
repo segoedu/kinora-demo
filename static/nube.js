@@ -43,17 +43,51 @@ function datosNube(ps) {
   const subir = hay("solo_aqui", "sin_subir", "conflicto"), nueva = hay("nube_nueva"), fuera = hay("solo_nube");
   const dato = (ic, txt, ayuda, cls = "") => `<span class="nu-dato ${cls}" title="${ayuda}">${icono(ic)}${txt}</span>`;
   return `<div class="nu-datos">${dato("equipo", `<b>${aqui.length}</b> en este equipo`, "Proyectos guardados en este equipo")}
-    ${dato("disco", `<b>${gigas(aqui.reduce((t, p) => t + p.bytes_aqui, 0))}</b> en disco`, "Lo que ocupan aquí, sin contar registros ni temporales")}
+    ${dato("disco", `<b>${gigas(aqui.reduce((t, p) => t + p.bytes_aqui, 0))}</b> en disco`, "Lo que ocupan aquí, sin contar registros ni temporales", "n-subir")}
+    ${dato("nube", `<b>${gigas(ps.reduce((t, p) => t + (p.bytes_nube || 0), 0))}</b> en la nube`, "Lo que ocupan los proyectos subidos a Dropbox", "n-bajar")}
     ${subir ? dato("subir", `<b>${subir}</b> por subir`, "Sin copia en la nube o con cambios sin subir", "n-subir") : aqui.length && !nueva ? dato("hecho", "Todo subido", "Todo lo de este equipo tiene copia en la nube", "ok") : ""}
     ${nueva ? dato("bajar", `<b>${nueva}</b> por bajar`, "La nube tiene una versión más nueva", "n-bajar") : ""}
     ${fuera ? dato("nube", `<b>${fuera}</b> solo en la nube`, "No ocupan nada en este equipo", "n-bajar") : ""}</div>`;
 }
 
+/* orden de la tabla: [título, valor por el que se ordena, sentido al pulsar la primera vez]; lo que no tiene dato va al final */
+const COLS_NUBE = {
+  titulo: ["Proyecto", (p) => (p.titulo || p.slug).toLowerCase(), 1],
+  estado: ["Situación", (p) => ["conflicto", "nube_nueva", "sin_subir", "solo_aqui", "solo_nube", "al_dia"].indexOf(p.estado), 1],
+  aqui: ["Aquí", (p) => p.bytes_aqui, -1],
+  nube: ["En la nube", (p) => p.bytes_nube, -1],
+};
+const ordenNube = () => { const [c, s] = (localStorage.getItem("orq.orden.nube") || "").split("|"); return COLS_NUBE[c] ? [c, s === "-1" ? -1 : 1] : ["titulo", 1]; };
+function cabeceraNube() {
+  const [col, s] = ordenNube();
+  return Object.entries(COLS_NUBE).map(([c, [txt]]) => `<th data-col="${c}" ${c === col ? `aria-sort="${s > 0 ? "ascending" : "descending"}"` : ""}><button class="nu-orden" data-nube-orden="${c}" title="Ordenar por ${txt.toLowerCase()}">${txt}${icono(c === col ? "menos" : "ordenar")}</button></th>`).join("") + "<th></th>";
+}
+function ordenarNube() {
+  const tabla = $(".nube-tabla table"), [col, s] = ordenNube(), valor = COLS_NUBE[col][1];
+  const nombre = (a, b) => COLS_NUBE.titulo[1](a).localeCompare(COLS_NUBE.titulo[1](b), "es", { numeric: true });
+  const orden = [...vista.proyectos].sort((a, b) => {
+    if (col === "titulo") return s * nombre(a, b);
+    const x = valor(a), y = valor(b);
+    return (x == null) - (y == null) || s * ((x ?? 0) - (y ?? 0)) || nombre(a, b);
+  });
+  tabla.tHead.rows[0].innerHTML = cabeceraNube();
+  const filas = Object.fromEntries([...tabla.tBodies[0].rows].map((f) => [f.dataset.slug, f]));
+  orden.forEach((p) => tabla.tBodies[0].append(filas[p.slug]));
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-nube-orden]");
+  if (!b) return;
+  const c = b.dataset.nubeOrden, [col, s] = ordenNube();
+  localStorage.setItem("orq.orden.nube", `${c}|${c === col ? -s : COLS_NUBE[c][2]}`);
+  ordenarNube();
+  $(`[data-nube-orden="${c}"]`).focus();
+});
+
 async function vistaNube() {
   vista = { tipo: "nube" };
   const gen = generacion, n = await api("GET", "/api/nube");
   if (gen !== generacion) return;
-  const cab = `<div class="fila entre titulo-vista"><div><a class="volver" href="#/">← Proyectos</a><h1>Nube</h1></div>${n.conectada ? '<button class="sec" data-nube-desconectar>Desconectar</button>' : ""}</div>
+  const cab = `<div class="fila entre titulo-vista"><div><a class="volver" href="#/">← Proyectos</a><h1>Nube</h1></div>${n.conectada ? `<button class="sec" data-nube-desconectar>${icono("desconectar")}Desconectar</button>` : ""}</div>
     <p class="nuevo-lema">Guarda proyectos enteros en Dropbox para tener copia y seguir en otro equipo. Trabaja en uno solo a la vez: sube al terminar y baja al empezar en el otro.</p>`;
   if (!n.conectada) {
     $("#app").innerHTML = `${cab}<div class="tarjeta"><h3>Conectar Dropbox</h3>
@@ -70,13 +104,15 @@ async function vistaNube() {
     const botones = curso ? chip("Trabajando", "trabajando")
       : { al_dia: b("liberar", "Dejar solo en la nube", false, true), sin_subir: b("subir", "Subir cambios"), nube_nueva: b("bajar", "Bajar lo nuevo"), solo_aqui: b("subir", "Subir a la nube"), solo_nube: b("bajar", "Bajar a este equipo"),
         conflicto: b("subir", "Quedarme con lo de aquí", true, true) + b("bajar", "Quedarme con lo de la nube", true, true) }[p.estado];
-    return `<tr><td><div class="nube-proy"><span class="nube-foto">${icono("proyectos")}${fotoNube(p.slug, p.titulo)}</span><div><b>${esc(p.titulo || p.slug)}</b><div class="suave pequeño">${id}</div></div></div></td><td><span class="nu-est ${cls}" title="${esc(ayuda)}">${icono(ic)}${txt}</span></td>
+    return `<tr data-slug="${id}"><td><div class="nube-proy"><span class="nube-foto">${icono("proyectos")}${fotoNube(p.slug, p.titulo)}</span><div><b>${esc(p.titulo || p.slug)}</b><div class="suave pequeño">${id}</div></div></div></td><td><span class="nu-est ${cls}" title="${esc(ayuda)}">${icono(ic)}${txt}</span></td>
       <td>${gigas(p.bytes_aqui)}</td><td>${gigas(p.bytes_nube)}${p.fecha ? `<div class="suave pequeño">${esc(p.fecha)} · ${esc(p.equipo)}</div>` : ""}</td>
       <td><div class="fila">${botones}</div></td></tr>`;
   }).join("");
   $("#app").innerHTML = `${cab}${cuentaHTML(n)}<div class="tarjeta nube-tabla"><table>
-    <thead><tr><th>Proyecto</th><th>Situación</th><th>Aquí</th><th>En la nube</th><th></th></tr></thead>
+    <thead><tr>${cabeceraNube()}</tr></thead>
     <tbody>${filas || '<tr><td colspan="5" class="suave">No hay proyectos.</td></tr>'}</tbody></table></div>`;
+  vista.proyectos = n.proyectos;
+  if (filas) ordenarNube();
 }
 
 document.addEventListener("click", async (ev) => {
