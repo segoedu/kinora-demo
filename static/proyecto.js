@@ -454,22 +454,33 @@ function ayModelo(ms) {
   if (!ms.length) return "";
   const dato = (ic, txt, que) => { const [n, resto] = cifra(txt); return txt && txt !== "—" ? `<span class="mf-dato">${icono(ic)}<span><b>${esc(n)}</b><small>${esc([que, resto].filter(Boolean).join(" "))}</small></span></span>` : ""; };
   const nombre = (m) => /^([^(·]+?)\s*(?:\((.*)\)|· \S+ (.*))?$/.exec(m.n) || [m.n, m.n];
-  return `<span class="ay mf-i" tabindex="0" role="note" aria-label="${esc(ms.map((m) => `${m.n}: ${m.uso} ${m.t}. Ocupa ${m.tam}`).join("\n"))}">i<span class="mf" aria-hidden="true">${ms.map((m) => {
+  return `<span class="ay mf-i" tabindex="0" role="note" aria-label="${esc(ms.map((m) => `${m.n}: ${m.uso} ${m.t}. Ocupa ${m.tam}`).join("\n"))}">i<span class="mf" popover="manual" aria-hidden="true">${ms.map((m) => {
     const [, n, sub, sub2] = nombre(m);
     return `<span class="mf-mod"><span class="mf-cab"><b>${esc(n)}</b>${ms.length > 1 && m.def ? "<em>por defecto</em>" : ""}</span><small>${esc([sub || sub2, m.de].filter(Boolean).join(" · "))}</small>
       <span class="mf-uso">${esc(m.uso)}</span><span class="mf-datos">${dato("trabajos", m.t, "")}${dato("disco", m.tam, "ocupa")}</span></span>`;
   }).join("")}</span></span>`;
 }
-/* que la ficha no se salga de la pantalla */
+/* la ficha se abre en la capa superior del navegador (popover): ningún marco ni tira con desplazamiento la recorta.
+   Se coloca junto a la «i», debajo o encima según quepa, y siempre dentro de la pantalla */
+function abrirFicha(i) {
+  const f = i.querySelector(".mf");
+  if (!f || f.matches(":popover-open")) return;
+  f.showPopover();
+  const y = i.getBoundingClientRect(), ancho = f.offsetWidth, alto = f.offsetHeight, W = document.documentElement.clientWidth;
+  const abajo = innerHeight - y.bottom - 17, arriba = y.top - 17;
+  const top = alto <= abajo || abajo >= arriba ? y.bottom + 9 : y.top - 9 - alto;
+  f.style.left = `${Math.max(10, Math.min(y.left - 10, W - 10 - ancho))}px`;
+  f.style.top = `${Math.max(8, Math.min(top, innerHeight - 8 - alto))}px`;
+}
+const cerrarFichas = (menos) => document.querySelectorAll(".mf:popover-open").forEach((f) => { if (f.parentElement !== menos) f.hidePopover(); });
 for (const ev of ["mouseover", "focusin"]) document.addEventListener(ev, (e) => {
-  const i = e.target.closest?.(".mf-i"), f = i?.querySelector(".mf");
-  if (!f) return;
-  i.classList.remove("arriba");
-  f.style.setProperty("--dx", "0px");
-  const r = f.getBoundingClientRect(), y = i.getBoundingClientRect();
-  if (r.bottom > innerHeight - 8 && y.top > r.height + 70) i.classList.add("arriba");
-  f.style.setProperty("--dx", `${Math.min(0, document.documentElement.clientWidth - 10 - r.right)}px`);
+  const i = e.target.closest?.(".mf-i");
+  cerrarFichas(i);
+  if (i) abrirFicha(i);
 });
+document.addEventListener("focusout", () => cerrarFichas());
+document.addEventListener("scroll", () => cerrarFichas(), { capture: true, passive: true });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarFichas(); });
 const filaCampo = (nombre, control, ayuda = "", cls = "") => `<div class="fo-fila ${cls}"><span class="fo-et">${nombre}${ay(ayuda)}</span><div class="fo-ctl">${control}</div></div>`;
 
 function campoHTML(c, paso) {
@@ -568,7 +579,7 @@ function archivosDe(etapa, filtro) {
 
 function ajustesHTML(etapa, n, etqVersiones) {
   const p = PASO[etapa], r = recordado(), mio = r[etapa] || {}, ms = MODELOS[etapa === "acabado" ? "escalado" : etapa] || [], elegibles = ms.filter((m) => m.campo);
-  const limpio = (m) => (m.campo === "modelo" && NOMBRE_MODELO_VIDEO[m.v] ? esc(NOMBRE_MODELO_VIDEO[m.v]) : esc(m.n.replace(/ · \S+ (interpolar|escalar)$/, "")));
+  const limpio = (m) => (m.campo === "modelo" && NOMBRE_MODELO[m.v] ? esc(NOMBRE_MODELO[m.v]) : esc(m.n.replace(/ · \S+ (interpolar|escalar)$/, "")));
   const ops = (lista, def) => lista.map(([v, t]) => `<option value="${esc(v)}" ${v === def ? "selected" : ""}>${t}</option>`).join("");
   let h = "";
   if (p.campos.includes("tomas")) h += `<div class="aj"><span>${etqVersiones}</span><span class="aj-num"><button type="button" data-mas="-1" aria-label="Una menos">−</button><input name="n" type="number" min="1" max="8" value="${n}" required aria-label="${etqVersiones}"><button type="button" data-mas="1" aria-label="Una más">+</button></span></div>`;
@@ -577,7 +588,7 @@ function ajustesHTML(etapa, n, etqVersiones) {
     h += `<label class="aj"><span>Calidad</span><select name="formato">${ops(fs.map((f) => [f, `${f === "estandar" ? "Estándar" : f[0].toUpperCase() + f.slice(1)} · ${esc(FORMATOS_AYUDA[f]?.[1] || "")}`]), mio.formato || CFG.formato_mejora)}</select></label>`;
   }
   if (elegibles.length) {
-    const campo = elegibles[0].campo, def = mio[campo] ?? (campo === "modelo" ? CFG.modelo_video : campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : elegibles[0].v);
+    const campo = elegibles[0].campo, def = mio[campo] ?? (campo === "modelo" ? modeloDefecto(etapa) : campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : elegibles[0].v);
     h += `<label class="aj aj-${campo}"><span>${campo === "escalador" ? "Escalador" : "Modelo"}${ayModelo(elegibles)}</span><select name="${campo}">${ops(elegibles.map((m) => [m.v, limpio(m)]), def)}</select></label>`;
   } else if (ms.length) h += `<div class="aj"><span>Modelo</span><span class="aj-fijo">${limpio(ms[0]).replace(/ \(.*\)$/, "")}${ayModelo([ms[0]])}</span></div>`;
   h += `<label class="aj"><span>Máquina</span>${maqSel(CFG.perfiles.includes(r.perfil) ? r.perfil : CFG.perfil_por_defecto)}</label>`;
@@ -585,14 +596,15 @@ function ajustesHTML(etapa, n, etqVersiones) {
 }
 
 /* orden de un formulario de generar. Sin elementos: la etapa entera. Las versiones que se piden son siempre de más:
-   donde la orden cuenta el total (imágenes, música, voces) se suman a las que ya hay. */
+   donde la orden cuenta el total (música, voces) se suman a las que ya hay; con modelo a elegir (imágenes, vídeo),
+   la orden cuenta las de ese modelo y se piden como tomas nuevas. */
 function argvGenerar(f) {
   const etapa = f.dataset.etapa, v = new FormData(f), n = +v.get("n") || 1, conVersiones = PASO[etapa].campos.includes("tomas");
   const quienes = f.dataset.modo === "sel" ? [...GEN.sel] : f.dataset.modo === "uno" ? [f.dataset.filtro] : [];
   const argv = conEstilo(["run", "--proyecto", datos.slug, "--etapa", etapa]), hay = quienes.map((q) => versionesDe(etapa, q)), repite = hay.some((x) => x > 0);
   if (quienes.length && etapa !== "musica") argv.push("--planos", quienes.join(","));
   if (conVersiones) {
-    const igual = etapa !== "video" && hay.every((x) => x === hay[0]);
+    const igual = !v.get("modelo") && hay.every((x) => x === hay[0]);
     argv.push("--tomas", String(igual ? (hay[0] || 0) + n : n));
     if (repite && !igual) argv.push("--nueva-toma");
   } else if (etapa === "voz" && repite) argv.push("--nueva-toma");
@@ -845,7 +857,7 @@ function activarForms(c) {
 function modelosCampo(etapa, titulo = "Modelo") {
   const ms = MODELOS[etapa] || [], elegibles = ms.filter((m) => m.campo), fijos = ms.filter((m) => !m.campo);
   if (!ms.length) return "";
-  const def = elegibles[0]?.campo === "modelo" ? CFG.modelo_video : elegibles[0]?.campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : "";
+  const def = elegibles[0]?.campo === "modelo" ? modeloDefecto(etapa) : elegibles[0]?.campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : "";
   const nombre = (m) => esc(m.n.replace(/ · \S+ (interpolar|escalar)$/, " · $1"));
   return filaCampo(titulo, `<div class="mo-lista">${elegibles.map((m) => `<label class="mo-op"><input type="radio" name="${m.campo}" value="${esc(m.v)}" ${m.v === def ? "checked" : ""}>
       <span><b>${nombre(m)}</b>${ayModelo([m])}<small>${esc(m.t)}</small></span></label>`).join("")}
@@ -1094,8 +1106,8 @@ function motorVoz(clave, wf) {
 }
 
 /* con qué modelo se hizo una versión */
-const MODELO_WF = [[/^flux3/, "FLUX.3 Klein"], [/^acestep/, "ACE-Step 1.5"], [/^rife/, "RIFE"], [/^esrgan/, "Real-ESRGAN"], [/^seedvr2/, "SeedVR2"]];
-const modeloDe = (clave, t) => motorVoz(clave, t.workflow)?.replace("🗣 ", "") || (t.modelo && (NOMBRE_MODELO_VIDEO[t.modelo] || t.modelo)) || MODELO_WF.find(([r]) => r.test(t.workflow || ""))?.[1] || t.escalador || "";
+const MODELO_WF = [[/^flux3/, "FLUX.3 Klein"], [/^qwen21/, "Qwen-Image 2.1"], [/^acestep/, "ACE-Step 1.5"], [/^rife/, "RIFE"], [/^esrgan/, "Real-ESRGAN"], [/^seedvr2/, "SeedVR2"]];
+const modeloDe = (clave, t) => motorVoz(clave, t.workflow)?.replace("🗣 ", "") || (t.modelo && (NOMBRE_MODELO[t.modelo] || t.modelo)) || MODELO_WF.find(([r]) => r.test(t.workflow || ""))?.[1] || t.escalador || "";
 /* lo que dura el clip de un plano */
 const durClip = (clave) => etiquetaDuracion(planosDe().find((x) => x.id === clave.split("/")[1]) || {});
 
@@ -1714,8 +1726,8 @@ function modelosCortoHTML() {
   const hechos = (m) => datos.items.filter((i) => i.etapa === "video")
     .reduce((n, i) => n + i.tomas.filter((t) => t.estado === "hecha" && t.modelo === m).length, 0);
   const secciones = [
-    ["referencias", MODELOS.referencias], ["vistas", MODELOS.vistas], ["keyframes", MODELOS.keyframes],
-    esp.keyframes_fin ? ["keyframes_fin", MODELOS.keyframes_fin] : null,
+    ...["referencias", "vistas", "keyframes", esp.keyframes_fin && "keyframes_fin"].filter(Boolean)
+      .map((e) => [e, MODELOS[e].filter((m) => m.v === modeloDefecto(e))]),
     ["musica", MODELOS.musica],
     conVoz ? ["voz_diseno", MODELOS.voz_diseno.filter((m) => m.v === "")] : null,
     conVoz ? ["voz", MODELOS.voz.filter((m) => !m.campo || m.v === "")] : null,

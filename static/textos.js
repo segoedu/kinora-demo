@@ -108,14 +108,22 @@ const ESTADOS = {
 
 /* campo + v: las fichas que se pueden elegir (son el selector del formulario); sin campo, el modelo se usa siempre */
 const MODELOS = {
-  referencias: [{ n: "FLUX.3 Image Klein", de: "Black Forest Labs · oct-2026", tam: "≈20 GB", t: "≈4 s por imagen", def: true,
-    uso: "Texto → imagen de alta calidad. Genera las referencias de personaje y localización." }],
-  vistas: [{ n: "FLUX.3 Image Klein (con referencia)", tam: "≈20 GB", t: "≈12 s por imagen", def: true,
-    uso: "Edita a partir de la referencia de frente: misma cara, ropa y colores, desde otro ángulo." }],
-  keyframes: [{ n: "FLUX.3 Image Klein (multirreferencia)", tam: "≈20 GB", t: "≈15 s por fotograma con 4 referencias (estimado; 12 s medidos con 3)", def: true,
-    uso: "Compone el plano con hasta 10 imágenes de referencia: el personaje se mantiene coherente entre planos." }],
-  keyframes_fin: [{ n: "FLUX.3 Image Klein (edición del inicial)", tam: "≈20 GB (el mismo)", t: "≈15 s por fotograma (estimado)", def: true,
-    uso: "Parte del fotograma inicial elegido más las referencias de los personajes y aplica el cambio que pide el guion." }],
+  referencias: [{ n: "FLUX.3 Image Klein", campo: "modelo", v: "flux3", de: "Black Forest Labs · oct-2026", tam: "≈20 GB", t: "≈4 s por imagen", def: true,
+    uso: "Texto → imagen de alta calidad. Genera las referencias de personaje y localización." },
+    { n: "Qwen-Image 2.1 Turbo", campo: "modelo", v: "qwen21", de: "Alibaba · 7B · uso no comercial", tam: "≈32 GB", t: "≈4 s por imagen",
+      uso: "Dibujo más plano y limpio, con fondo liso. Cambiar de modelo recarga (+30-50 s)." }],
+  vistas: [{ n: "FLUX.3 Image Klein (con referencia)", campo: "modelo", v: "flux3", tam: "≈20 GB", t: "≈12 s por imagen", def: true,
+    uso: "Edita a partir de la referencia de frente: misma cara, ropa y colores, desde otro ángulo." },
+    { n: "Qwen-Image 2.1 Turbo", campo: "modelo", v: "qwen21", de: "Alibaba · 7B · uso no comercial", tam: "≈32 GB", t: "≈5-8 s por imagen",
+      uso: "Copia muy bien la cara y la ropa de la referencia, con fondo más limpio." }],
+  keyframes: [{ n: "FLUX.3 Image Klein (multirreferencia)", campo: "modelo", v: "flux3", tam: "≈20 GB", t: "≈13 s por fotograma con 4 referencias", def: true,
+    uso: "Compone el plano con hasta 10 imágenes de referencia: el personaje se mantiene coherente entre planos." },
+    { n: "Qwen-Image 2.1 Turbo", campo: "modelo", v: "qwen21", de: "Alibaba · 7B · uso no comercial", tam: "≈32 GB", t: "≈11 s por fotograma con 4 referencias; ≈4 s cada versión más",
+      uso: "Sigue mejor la postura y la acción que pide el guion. A veces repite un elemento del lugar (dos molinos)." }],
+  keyframes_fin: [{ n: "FLUX.3 Image Klein (edición del inicial)", campo: "modelo", v: "flux3", tam: "≈20 GB (el mismo)", t: "≈15 s por fotograma (estimado)", def: true,
+    uso: "Parte del fotograma inicial elegido más las referencias de los personajes y aplica el cambio que pide el guion." },
+    { n: "Qwen-Image 2.1 Turbo", campo: "modelo", v: "qwen21", de: "Alibaba · 7B · uso no comercial", tam: "≈32 GB", t: "≈14 s por fotograma",
+      uso: "Edita mejor: cambia solo lo que se pide. En la prueba, FLUX.3 dibujó dos veces al personaje y este no." }],
   musica: [{ n: "ACE-Step 1.5 XL Turbo", de: "ACE Studio · 2026", tam: "≈20 GB", t: "≈5 s por 30 s de música (≈30 s la primera vez)", def: true,
     uso: "Música instrumental a partir de etiquetas de estilo, tempo y tonalidad. Es el único instalado." }],
   voz_diseno: [
@@ -140,10 +148,14 @@ const MODELOS = {
 /* el escalador del acabado, como selector aparte (corto automático en calidad final) */
 MODELOS.escalado = MODELOS.acabado.filter((m) => m.campo === "escalador");
 const NOMBRE_MODELO_VIDEO = { wan22: "Wan 2.2", ltx25: "LTX-2.5" };
+const NOMBRE_MODELO = { ...NOMBRE_MODELO_VIDEO, flux3: "FLUX.3 Klein", qwen21: "Qwen-Image 2.1" };
+/* modelo por defecto de una etapa que deja elegirlo: config.yaml → video.modelo o imagen.modelo */
+const modeloDefecto = (etapa) => (etapa === "video" ? CFG.modelo_video : CFG.modelo_imagen || "flux3");
 
 /* grupos de models.lock.yaml, tal como se ven en Servidores (modelos instalados) */
 const GRUPOS_MODELOS = {
   imagen: { n: "FLUX.3 Image Klein", uso: "Referencias, vistas y fotogramas", icono: "🖼️", grupo: "imagen" },
+  imagen_qwen: { n: "Qwen-Image 2.1 Turbo", uso: "Imágenes: alternativa a FLUX.3 (uso no comercial)", icono: "🖼️", grupo: "imagen" },
   musica: { n: "ACE-Step 1.5 XL Turbo", uso: "Música", icono: "🎵", grupo: "audio" },
   voz: { n: "VoxCPM2", uso: "Diseño de voz y narración", icono: "🗣️", grupo: "audio" },
   asr: { n: "Whisper large-v3 turbo", uso: "Comprueba lo leído por la voz", icono: "👂", grupo: "audio" },

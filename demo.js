@@ -275,7 +275,9 @@ const DEMO = (() => {
         if (planos && pide && vivas.length) i.tomas = vivas.slice(0, pide);
         continue;
       }
-      const buenas = i.tomas.filter((t) => t.archivo?.existe), vivas = i.tomas.filter((t) => t.estado !== "descartada").length;
+      const todas = i.tomas.filter((t) => t.archivo?.existe), pedidoM = arg(argv, "--modelo");
+      const delModelo = todas.filter((t) => (t.modelo || (etapa === "video" ? "" : "flux3")) === pedidoM);  // del modelo elegido, si hay alguna guardada
+      const buenas = delModelo.length ? delModelo : todas, vivas = i.tomas.filter((t) => t.estado !== "descartada").length;
       for (let n = nueva ? pide || 1 : etapa === "voz" ? 0 : pide - vivas; n > 0; n--) {
         const t = copia(buenas[i.tomas.length % buenas.length]);
         delete t.motivo;

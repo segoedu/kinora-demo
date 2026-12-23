@@ -1453,10 +1453,8 @@ dialog { background: var(--tarjeta); color: var(--tinta); border: 1px solid var(
 /* ficha del modelo */
 .ay.mf-i { font-family: var(--lectura); font-style: italic; font-weight: 700; }
 .ay.mf-i::after { content: none !important; }
-.mf { position: absolute; z-index: 30; left: -.6rem; top: calc(100% + 9px); width: 330px; max-width: calc(100vw - 20px); transform: translateX(var(--dx, 0px)); visibility: hidden; opacity: 0; transition: opacity .12s; pointer-events: none;
+.mf { position: fixed; inset: auto; margin: 0; padding: 0; width: 330px; max-width: calc(100vw - 20px); max-height: calc(100vh - 16px); pointer-events: none;
   background: var(--flota); border: 1px solid var(--raya-2); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.65); overflow: hidden; text-align: left; font: 400 .84rem/1.4 var(--sans); font-style: normal; color: var(--tinta-2); cursor: default; }
-.mf-i.arriba .mf { top: auto; bottom: calc(100% + 9px); }
-.mf-i:hover .mf, .mf-i:focus .mf { visibility: visible; opacity: 1; }
 .mf-mod { display: block; padding: .85rem 1rem .95rem; }
 .mf-mod + .mf-mod { border-top: 1px solid var(--linea); }
 .mf-cab { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; }
