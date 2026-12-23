@@ -1,10 +1,10 @@
 "use strict";
 /* Demo pública de Kinora: contesta en el navegador a lo que la página pide a su servidor (/api/…).
-   datos.json trae lo que respondió la web real sobre un corto terminado; lo demás (trabajos, servidores, nube, chat y
+   datos.json trae lo que respondió la web real sobre unos cortos de verdad; lo demás (trabajos, servidores, nube, chat y
    proyectos nuevos) se simula en memoria: al recargar, todo vuelve al principio. */
 
 const DEMO = (() => {
-  const MODELO = "cometa";                                   // proyecto grabado del que salen todos los archivos
+  const MODELO = "cometa";                                   // del que salen los inventados y los que se crean (no sale en la lista)
   const AUDIO = ["musica", "voz_diseno", "voz"];             // comunes a todos los estilos de una historia
   const ETAPAS = ["referencias", "vistas", "keyframes", "musica", "voz_diseno", "voz", "video", "acabado"];
   const SEG = { referencias: 15, vistas: 12, keyframes: 15, musica: 40, voz_diseno: 33, voz: 38, video: 95, acabado: 150, montaje: 30 };
@@ -24,46 +24,43 @@ const DEMO = (() => {
   // ---------------------------------------------------------------- arranque
   const listo = fetch("datos.json").then((r) => r.json()).then((d) => {
     D = d;
-    const p = nuevoProyecto(MODELO, d.lista.titulo, d.detalle[estiloPrincipal()].relato);
-    Object.assign(p, { creado: d.lista.creado, guion: true, estilos: d.lista.variantes.map((v) => v.id), hojas: true });
-    AUDIO.forEach((e) => p.hechas.add(e));
-    for (const e of p.estilos) {
-      p.porEstilo[e] = new Set(ETAPAS);
-      p.montados[e] = new Set(d.detalle[e].finales.map((f) => f.nombre));
-    }
-    // otros con las imágenes del mismo corto, cada uno con su estilo y su portada (kf: qué fotograma): uno terminado,
-    // uno solo en la nube y uno a medias con varias escenas
+    grabado("las-gemelas-del-alba", 1);
+    grabado("susurro-vientos", 6);
+    grabado("costumbres", 2);
+    // dos inventados con las imágenes de MODELO, cada uno con su estilo y su portada (kf: qué fotograma): uno terminado y
+    // uno a medias con varias escenas
     sembrar("lana-y-viento", "Lana y viento", 14, 1, AUDIO, { croche: ETAPAS }, ["croche"]);
-    sembrar("verano-en-la-colina", "Verano en la colina", 40, 3, AUDIO, { anime: ETAPAS }, ["anime"]);
     escenasDeEjemplo();
-    // y uno recién creado, solo con el relato: su cartel es el de «falta el guion» y se le puede pedir la propuesta
-    Object.assign(nuevoProyecto("el-dia-sin-viento", "El día sin viento", RELATO_NUEVO), { creado: ahora() - 5 * 3600, encargo: { titulo: "El día sin viento", fase: "relato", indicaciones: [] },
-      sinopsis: "Una niña sube a la colina del molino con la cometa que voló con su abuelo y espera, sin prisa, a que vuelva el viento." });
-    nube.set("verano-en-la-colina", { fecha: "2026-11-12 20:05", equipo: "PORTATIL", estado: "solo_nube", guardado: proyectos.get("verano-en-la-colina") });
-    proyectos.delete("verano-en-la-colina");
-    nube.set(MODELO, { fecha: "2026-12-20 18:30", equipo: "PORTATIL", estado: "sin_subir" });
+    nube.set("costumbres", { fecha: "2026-12-23 11:43", equipo: "PORTATIL", estado: "solo_nube", guardado: proyectos.get("costumbres") });
+    proyectos.delete("costumbres");
+    nube.set("susurro-vientos", { fecha: "2026-12-23 11:47", equipo: "PORTATIL", estado: "al_dia" });
+    nube.set("las-gemelas-del-alba", { fecha: "2026-12-22 14:41", equipo: "PORTATIL", estado: "sin_subir" });
     maquinas.aurora = { on: true, slurm: false };
     maquinas.boreal = { on: false, slurm: true };
     const mod = (nombre, familia, parametros, gb, cabe) => ({ nombre, familia, parametros, cuantizacion: "Q4_K_M", gb, cabe, modificado: 1796000000 });
     ollama.aurora = { defecto: "qwen3:8b", modelos: [mod("gemma3:12b", "gemma3", "12.2B", 8.1, "si"), mod("qwen3:8b", "qwen3", "8.2B", 5.2, "si")] };
     ollama.boreal = { defecto: null, modelos: [mod("gpt-oss:20b", "gptoss", "20.9B", 13.8, "si")] };
   });
-  const RELATO_NUEVO = `# El día sin viento
-
-Aquella mañana el molino de la colina estaba parado. Lía subió igualmente, con la cometa roja bajo el brazo, porque era otoño y en otoño siempre subía con su abuelo.
-
-Se sentó en la hierba y esperó. No se movía ni una hoja. «El viento no se llama —decía él—. Se le hace sitio.» Así que Lía dejó la cometa a su lado, cerró los ojos y se quedó quieta.
-
-Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió los ojos, la cometa ya tiraba del hilo, y ella echó a correr riendo, como si alguien corriera a su lado.
-`;
   const estiloPrincipal = () => D.lista.variantes.find((v) => v.principal).id;
 
   // --------------------------------------------------------------- proyectos
-  function nuevoProyecto(slug, titulo, relato) {
-    const p = { slug, titulo, relato, creado: ahora(), guion: false, propuesta: null, encargo: null, estilos: [], hojas: false,
-      base: copia(D.detalle), textoGuion: D.guion, hechas: new Set(), porEstilo: {}, montados: {}, registros: {}, sueltos: new Set() };
+  const fuente = (p) => (p.fuente === MODELO ? D : D.otros[p.fuente]);
+  const real = (p) => p.fuente !== MODELO;                     // grabado tal cual, con sus propios archivos
+  function nuevoProyecto(slug, titulo, relato, de = MODELO) {
+    const d = de === MODELO ? D : D.otros[de];
+    const p = { slug, fuente: de, titulo, relato, creado: ahora(), guion: false, propuesta: null, encargo: null, estilos: [], hojas: false,
+      base: copia(d.detalle), textoGuion: d.guion, hechas: new Set(), porEstilo: {}, montados: {}, registros: {}, sueltos: new Set() };
     proyectos.set(slug, p);
     return p;
+  }
+  function grabado(slug, dias) {
+    const d = D.otros[slug], es = d.lista.variantes.map((v) => v.id), p = nuevoProyecto(slug, d.lista.titulo, d.detalle[es[0]].relato, slug);
+    Object.assign(p, { creado: ahora() - dias * 86400, guion: true, estilos: es, hojas: true });
+    AUDIO.forEach((e) => p.hechas.add(e));
+    for (const e of es) {
+      p.porEstilo[e] = new Set(d.detalle[e].items.map((i) => i.etapa));
+      p.montados[e] = new Set(d.detalle[e].finales.map((f) => f.nombre));
+    }
   }
   function sembrar(slug, titulo, dias, kf, audio, estilos, montados = []) {
     const p = nuevoProyecto(slug, titulo, D.detalle[estiloPrincipal()].relato);
@@ -124,7 +121,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
   const suelto = (estilo, i) => (AUDIO.includes(i.etapa) ? "" : estilo) + "|" + i.clave;   // generado de uno en uno
   const items = (p, estilo) => p.base[estilo].items.filter((i) => hecho(p, estilo, i.etapa) || p.sueltos.has(suelto(estilo, i)));
   const sirve = (i) => i.tomas.some((t) => t.estado === "hecha" && t.archivo?.existe);
-  const propio = (p, nombre) => p.slug + nombre.slice(MODELO.length);
+  const propio = (p, nombre) => p.slug + nombre.slice(p.fuente.length);
   const base = (p, estilo) => `${p.slug}-${estilo}`;
 
   function finales(p, estilo) {
@@ -149,10 +146,10 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
       if (x.etapa === "guion" || !x.aplica) return x;
       if (x.etapa === "montaje") {
         const n = finales(p, estilo).filter((f) => f.tipo === "video"), b = base(p, estilo);
-        const nota = n.some((f) => f.nombre === `${b}.mp4`) ? "montaje final" : n.some((f) => f.nombre.includes("_video")) ? "animatic con vídeo" : "";
+        const nota = n.some((f) => f.nombre === `${b}.mp4`) ? "montaje final" : n.some((f) => f.nombre.includes("_borrador")) ? "borrador" : n.some((f) => f.nombre.includes("_video")) ? "animatic con vídeo" : "";
         return { ...x, listos: nota ? 1 : 0, nota };
       }
-      const n = its.filter((i) => i.etapa === x.etapa && sirve(i) && !i.clave.startsWith("int/")).length;
+      const n = its.filter((i) => (i.etapa === x.etapa || real(p) && x.etapa === "keyframes" && i.etapa === "keyframes_fin") && sirve(i) && !i.clave.startsWith("int/")).length;
       return { ...x, listos: Math.min(x.total, n) };
     });
     const cuentan = pasos.filter((x) => x.aplica && !x.opcional);
@@ -206,6 +203,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
   const tocar = (p) => { const n = nube.get(p.slug); if (n?.estado === "al_dia") n.estado = "sin_subir"; };
 
   function añadirEstilo(p, e) {
+    if (!p.base[e]) fallo(409, "la demo no tiene guardado este estilo para esta historia: pruébalo en «Lana y viento» o en un proyecto nuevo");
     if (!p.estilos.includes(e)) p.estilos.push(e);
     p.porEstilo[e] ||= new Set();
     p.montados[e] ||= new Set();
@@ -248,8 +246,9 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
 
   /* el vídeo guardado que mejor corresponde a lo que se pide montar */
   function montar(p, estilo, formato, soloFotos = false) {
-    const b = `${MODELO}-${estilo}`, hay = p.base[estilo].finales.map((f) => f.nombre);
+    const b = `${p.fuente}-${estilo}`, hay = p.base[estilo].finales.map((f) => f.nombre);
     const orden = soloFotos ? [`${b}_animatic.mp4`] : formato === "final" ? [`${b}.mp4`, `${b}_video.mp4`] : [`${b}_video.mp4`, `${b}.mp4`];
+    if (!soloFotos) orden.push(`${b}_borrador_wan22.mp4`, `${b}_borrador_ltx25.mp4`);
     const n = orden.find((x) => hay.includes(x));
     if (!n) fallo(409, "la demo no tiene guardado un animatic solo con fotogramas en este estilo: genera antes el vídeo");
     [n, n.replace(".mp4", ".srt")].filter((x) => hay.includes(x)).forEach((x) => p.montados[estilo].add(x));
@@ -304,7 +303,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
     const paso = (seg, linea, hacer) => t.pasos.push({ en: (en += seg), linea, hacer });
     const estilo = arg(argv, "--estilo") || p?.estilos[0];
     const gpu = () => { if (!maquinas[perfil]?.on) fallo(409, `ComfyUI no responde en ${perfil}: enciéndela en Servidores`); };
-    const nota = "(demo: no se genera nada; se muestran las tomas guardadas de La cometa roja)";
+    const nota = "(demo: no se genera nada; se muestran las tomas guardadas)";
 
     if (cmd === "run") {
       const etapa = arg(argv, "--etapa"), ls = lineasEtapa(p, estilo, etapa, perfil, arg(argv, "--planos")?.split(","));
@@ -347,7 +346,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
       paso(0.5, `Guionista: ${arg(argv, "--motor")} (${arg(argv, "--modelo")}) · paso ${esGuion ? "guion" : "propuesta"}`);
       paso(1.5, esGuion ? "Escribiendo escenas y planos…" : "Leyendo el relato…");
       paso(4, esGuion ? "✓ shots.json válido: 1 escena, 4 planos (demo: el guion de La cometa roja)" : "✓ propuesta guardada (demo: respuesta preparada)", () => {
-        if (!esGuion) { p.propuesta = propuesta(argv); if (p.sinopsis) Object.assign(p.propuesta, { titulo: p.titulo, sinopsis: p.sinopsis }); return; }
+        if (!esGuion) { p.propuesta = propuesta(argv); return; }
         const e = p.encargo?.estilo || estiloPrincipal();
         if (!p.guion) p.estilos = [];
         p.guion = true;
@@ -402,7 +401,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
   }
 
   function planCorto(p, { estilo, formato, modelo, escalador }) {
-    const e = estilo || p.estilos[0], r = copia(D.corto[`${e}|${formato || "borrador"}|${modelo || D.config.modelo_video}|${escalador || ""}`]);
+    const e = estilo || p.estilos[0], r = copia(fuente(p).corto[`${e}|${formato || "borrador"}|${modelo || D.config.modelo_video}|${escalador || ""}`]);
     const reg = p.registros[`${e}|${r.modelo}`];
     r.nombre_salida = propio(p, r.nombre_salida);
     if (p.mapa) for (const x of r.plan) if (x.etapa === "keyframes_fin") Object.assign(x, { aplica: true, motivo: "", tomas: 1 });
@@ -410,7 +409,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
       if (!x.aplica) continue;
       if (x.etapa === "montaje") { x.seg = SEG.montaje; continue; }
       if (p.mapa && p.base[e].esperados[x.etapa]) x.elementos = p.base[e].esperados[x.etapa];
-      if (hecho(p, e, x.etapa) && (p.slug !== MODELO || x.etapa === "video" && r.modelo !== D.config.modelo_video)) x.faltan = x.seg = 0;
+      if (hecho(p, e, x.etapa) && (!real(p) || x.etapa === "video" && r.modelo !== D.config.modelo_video)) x.faltan = x.seg = 0;
       else if (!hecho(p, e, x.etapa)) {
         if (p.mapa) x.elementos = (p.base[e].esperados[x.etapa] || x.elementos) - items(p, e).filter((i) => i.etapa === x.etapa).length;
         x.faltan = x.elementos * (x.tomas || 1); x.seg = x.faltan * (SEG[x.etapa] || SEG.keyframes);
@@ -418,13 +417,13 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
     }
     r.total_seg = r.plan.reduce((s, x) => s + (x.aplica ? x.seg : 0), 0);
     if (reg) r.registro = reg;
-    else if (p.slug !== MODELO) r.registro = null;
+    else if (!real(p)) r.registro = null;
     const fs = finales(p, e);
     r.salida = fs.find((f) => f.nombre === r.nombre_salida) || (reg?.salida && fs.find((f) => f.nombre === reg.salida)) || null;
     return r;
   }
   function previsto(p, { estilo, formato, escalador }) {
-    const e = estilo || p.estilos[0], r = copia(D.previsto[`${e}|${formato || D.config.formato_mejora}|${escalador || ""}`]);
+    const e = estilo || p.estilos[0], r = copia(fuente(p).previsto[`${e}|${formato || D.config.formato_mejora}|${escalador || ""}`]);
     if (p.mapa) r.planos = p.base[e].guion.escenas.flatMap((s) => s.planos.map((y) => ({ ...copia(r.planos.find((z) => z.plano === p.mapa[y.id])), plano: y.id, escena: s.id })));
     for (const x of r.planos) {
       const etapa = x.tipo === "fotograma" ? "keyframes" : x.tipo === "crudo" ? "video" : "acabado";
@@ -466,8 +465,7 @@ Primero le rozó una mejilla. Después crujió un aspa del molino. Cuando abrió
     ollama: D.config.perfiles.map((n) => ({ perfil: n, vram_gb: D.config.perfiles_info[n].tarjetas[0].vram_gb, modelos: ollama[n].modelos,
       sirviendo: maquinas[n].on, defecto: ollama[n].defecto, error: maquinas[n].on ? undefined : "Máquina apagada" })) });
 
-  const PESO = 395 * 2 ** 20;
-  const peso = (p) => (p.slug === MODELO ? PESO : p.guion ? 8e6 + 38e6 * (p.hechas.size + Object.values(p.porEstilo).reduce((s, x) => s + x.size, 0)) : 4e3);
+  const peso = (p) => (real(p) ? fuente(p).bytes : p.guion ? 8e6 + 38e6 * (p.hechas.size + Object.values(p.porEstilo).reduce((s, x) => s + x.size, 0)) : 4e3);
   function estadoNube() {
     const slugs = [...new Set([...proyectos.keys(), ...nube.keys()])].sort();
     const lista = slugs.map((s) => {
