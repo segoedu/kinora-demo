@@ -255,6 +255,7 @@ const DEMO = (() => {
     tocar(p);
     return propio(p, n);
   }
+  const IMAGEN = ["referencias", "vistas", "keyframes", "keyframes_fin"];
   const FALTA = { vistas: "referencias", keyframes: "referencias", keyframes_fin: "keyframes", voz: "voz_diseno", video: "keyframes", acabado: "video" };
   function etapaHecha(p, estilo, etapa) {
     const f = FALTA[etapa];
@@ -316,7 +317,7 @@ const DEMO = (() => {
     } else if (cmd === "corto") {
       const formato = arg(argv, "--formato") || "borrador", modelo = arg(argv, "--modelo") || D.config.modelo_video;
       const plan = planCorto(p, { estilo, formato, modelo, escalador: arg(argv, "--escalador") || "" }).plan;
-      const reg = { estado: "en_curso", inicio: ahora(), fin: null, opciones: { formato, modelo, perfil, tomas_imagen: +arg(argv, "--tomas-imagen") || 1,
+      const reg = { estado: "en_curso", inicio: ahora(), fin: null, opciones: { formato, modelo, modelo_imagen: arg(argv, "--modelo-imagen") || D.config.modelo_imagen, perfil, tomas_imagen: +arg(argv, "--tomas-imagen") || 1,
         tomas_video: +arg(argv, "--tomas-video") || 2, escalador: arg(argv, "--escalador") },
         pasos: plan.map((x) => ({ etapa: x.etapa, nombre: x.nombre, faltan: x.faltan, seg_estimados: null, motivo: x.motivo, estado: "pendiente", lineas: [] })) };
       t.registro = p.registros[`${estilo}|${modelo}`] = reg;
@@ -333,7 +334,13 @@ const DEMO = (() => {
         ls.forEach((l) => paso(Math.max(0.15, 4 / ls.length), l));
         paso(ls.length ? 0.4 : 2.5, "✓ hecho", () => {
           if (x.etapa === "montaje") reg.salida = montar(p, estilo, formato);
-          else etapaHecha(p, estilo, x.etapa);
+          else {
+            etapaHecha(p, estilo, x.etapa);
+            for (const i of items(p, estilo)) if (i.etapa === x.etapa && IMAGEN.includes(x.etapa)) {  // se elige una imagen guardada del modelo pedido, si la hay
+              const t = i.tomas.find((y) => y.archivo?.existe && y.estado !== "descartada" && (y.modelo || "flux3") === reg.opciones.modelo_imagen);
+              if (t) i.elegida = t.id;
+            }
+          }
           Object.assign(r, { estado: "ok", fin: ahora(), segundos: ahora() - r.inicio, lineas: ls.slice(-6) });
         });
       });
@@ -422,6 +429,7 @@ const DEMO = (() => {
     else if (!real(p)) r.registro = null;
     const fs = finales(p, e);
     r.salida = fs.find((f) => f.nombre === r.nombre_salida) || (reg?.salida && fs.find((f) => f.nombre === reg.salida)) || null;
+    if (r.salida && reg?.salida === r.salida.nombre && reg.opciones.formato === (formato || "borrador")) r.nombre_salida = r.salida.nombre;  // la demo monta con un vídeo guardado, que puede llamarse de otro modo
     return r;
   }
   function previsto(p, { estilo, formato, escalador }) {

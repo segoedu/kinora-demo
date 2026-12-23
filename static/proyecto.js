@@ -483,36 +483,41 @@ document.addEventListener("scroll", () => cerrarFichas(), { capture: true, passi
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarFichas(); });
 const filaCampo = (nombre, control, ayuda = "", cls = "") => `<div class="fo-fila ${cls}"><span class="fo-et">${nombre}${ay(ayuda)}</span><div class="fo-ctl">${control}</div></div>`;
 
+/* elegir una opción entre cajas (calidad, modelo de vídeo, escalador): ops = [{ v, n, cuerpo }] */
+const cajasHTML = (name, etq, ops, def, cls = "") => `<div class="cajas ${cls}" role="radiogroup" aria-label="${esc(etq)}">${ops.map((o) =>
+  `<label class="caja"><input type="radio" name="${name}" value="${esc(o.v)}" ${o.v === def ? "checked" : ""}><span><b>${esc(o.n)}</b>${o.cuerpo}</span></label>`).join("")}</div>`;
+function cajasCalidad(name, def) {
+  const NIVEL = { final: [3, "La mejor"], estandar: [2, "Intermedia"], borrador: [1, "Básica"] };
+  const fs = Object.keys(CFG.formatos).sort((x, y) => (NIVEL[y]?.[0] || 0) - (NIVEL[x]?.[0] || 0));
+  return cajasHTML(name, "Calidad", fs.map((f) => {
+    const [n, t] = NIVEL[f] || [0, ""], [, cal, txt] = FORMATOS_AYUDA[f] || ["", "", ""];
+    return { v: f, n: f === "estandar" ? "Estándar" : f[0].toUpperCase() + f.slice(1),
+      cuerpo: `<span class="nivel" title="Calidad: ${n} de 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "si" : ""}"></i>`).join("")}${t}</span><strong>${esc(cal)}</strong><small>${esc(txt)}</small>` };
+  }), def);
+}
+const cajasEscalador = (tiempo = false) => cajasHTML("escalador", "Escalador", MODELOS.escalado.map((m) => ({ v: m.v, n: m.n.split(" · ")[0],
+  cuerpo: `<small>${esc(m.uso)}</small>${tiempo ? `<small>Tarda: ${esc(m.t)}</small>` : ""}` })), datos.estilo?.escalador || CFG.escalador, "cajas-esc");
+
 function campoHTML(c, paso) {
   const sel = (name, ops, def, etq) => `<select name="${name}" aria-label="${esc(etq)}">${ops.map(([v, t]) => `<option value="${esc(v)}" ${v === def ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   const num = (name, def, max, etq) => `<input name="${name}" type="number" min="1" max="${max}" placeholder="${def}" aria-label="${esc(etq)}">`;
   const casilla = (name, txt) => `<label class="check"><input type="checkbox" name="${name}"> ${txt}</label>`;
   switch (c) {
-    case "modelos": return modelosCampo(paso?.etapa === "corto" ? "video" : paso?.etapa, paso?.etapa === "corto" ? "Modelo de vídeo" : "Modelo");
-    case "formato_corto": return filaCampo("Calidad", sel("formato_corto", [["borrador", "Borrador · rápido"], ["estandar", "Estándar · 24 fps"], ["final", "Final · 24 fps y 1080p"]], "borrador", "Calidad"),
-      `Todo se genera en borrador; estándar y final añaden el acabado (escalador del estilo: ${datos.estilo?.escalador || CFG.escalador}) y tardan bastante más.`);
+    case "modelo_corto": return filaCampo("Modelo de vídeo", cajasHTML("modelo", "Modelo de vídeo", MODELOS.video.map((m) => ({ v: m.v, n: NOMBRE_MODELO_VIDEO[m.v] || m.n,
+      cuerpo: `<strong>${esc(m.de)} · ${esc(m.tam)}</strong><small>${esc(m.uso)}</small><small>Tarda: ${esc(m.t)}</small>` })), CFG.modelo_video));
+    case "modelo_imagen_corto": return filaCampo("Modelo de imagen", cajasHTML("modelo_imagen", "Modelo de imagen", MODELOS.keyframes.map((m) => ({ v: m.v, n: NOMBRE_MODELO[m.v] || m.n,
+      cuerpo: `<strong>${esc(MODELOS.referencias.find((x) => x.v === m.v)?.de || "")} · ${esc(m.tam)}</strong><small>${esc(m.uso)}</small><small>Tarda: ${esc(m.t)}</small>` })), modeloDefecto("keyframes")),
+      "Para las referencias, las vistas y los fotogramas que falten. Las imágenes ya hechas se conservan, sean del modelo que sean: para rehacerlas con otro, pide otra versión en su pestaña. Qwen-Image solo está instalado en aurora.");
+    case "formato_corto": return filaCampo("Calidad", cajasCalidad("formato_corto", "borrador"),
+      `Todo se genera en borrador; estándar y final añaden el acabado y tardan bastante más.`);
     case "tomas_imagen": return filaCampo("Versiones de imagen", num("tomas_imagen", 1, 4, "Versiones por imagen"), "De cada referencia y fotograma. Las vistas, la música y las voces van de una en una. Vacío = 1.");
     case "tomas_video": return filaCampo("Versiones de vídeo", num("tomas_video", CFG.tomas.video, 4, "Versiones de vídeo por plano"), `Por plano. Se monta la primera; las demás quedan para elegir luego en Vídeo. Vacío = ${CFG.tomas.video}.`);
-    case "calidad_montaje": {
-      const NIVEL = { final: [3, "La mejor"], estandar: [2, "Intermedia"], borrador: [1, "Básica"] };
-      const fs = Object.keys(CFG.formatos).sort((x, y) => (NIVEL[y]?.[0] || 0) - (NIVEL[x]?.[0] || 0));
-      return filaCampo("Calidad", `<div class="cajas" role="radiogroup" aria-label="Calidad">${fs.map((f) => { const [n, t] = NIVEL[f] || [0, ""], [, cal, txt] = FORMATOS_AYUDA[f] || [];
-        return `<label class="caja"><input type="radio" name="formato" value="${esc(f)}" ${f === CFG.formato_mejora ? "checked" : ""}><span><b>${f === "estandar" ? "Estándar" : esc(f[0].toUpperCase() + f.slice(1))}</b>
-          <span class="nivel" title="Calidad: ${n} de 3">${[1, 2, 3].map((i) => `<i class="${i <= n ? "si" : ""}"></i>`).join("")}${t}</span><strong>${esc(cal)}</strong><small>${esc(txt)}</small></span></label>`; }).join("")}</div>`);
-    }
-    case "escalador_montaje": return filaCampo("Escalador", `<div class="cajas cajas-esc" role="radiogroup" aria-label="Escalador">${MODELOS.escalado.map((m) => `<label class="caja"><input type="radio" name="escalador" value="${esc(m.v)}" ${m.v === (datos.estilo?.escalador || CFG.escalador) ? "checked" : ""}>
-        <span><b>${esc(m.n.split(" · ")[0])}</b><small>${esc(m.uso)}</small></span></label>`).join("")}</div>`, "Qué clips acabados usar si los hay de los dos. Solo cuenta en calidad final (1080p).");
-    case "formato": {
-      const fs = Object.keys(CFG.formatos).filter((f) => paso?.etapa !== "acabado" || f !== CFG.formato_por_defecto);
-      return filaCampo("Calidad", sel("formato", fs.map((f) => [f, `${f[0].toUpperCase()}${f.slice(1)} · ${FORMATOS_AYUDA[f]?.[1] || ""}`]), CFG.formato_mejora, "Calidad"),
-        paso?.etapa === "acabado" ? "Estándar solo añade fluidez (24 fps); final añade fluidez y resolución (1080p)." : "Resolución de salida: usa lo mejor que haya de cada plano (mira la vista previa).");
-    }
+    case "calidad_montaje": return filaCampo("Calidad", cajasCalidad("formato", CFG.formato_mejora));
+    case "escalador_montaje": return filaCampo("Escalador", cajasEscalador(), "Qué clips acabados usar si los hay de los dos. Solo cuenta en calidad final (1080p).");
     case "herramienta": return filaCampo("Herramienta", `<div class="cajas">${MODELOS.montaje.map((m) => { const [, n, sub] = /^([^(]+?)\s*(?:\((.*)\))?$/.exec(m.n) || [m.n, m.n];
       return `<label class="caja"><input type="radio" checked><span><b>${esc(n)}</b>${sub ? `<strong>${esc(sub[0].toUpperCase() + sub.slice(1))}</strong>` : ""}<small>${esc(m.uso)}</small><small>Tarda: ${esc(m.t)}</small></span></label>`; }).join("")}</div>`,
       "El programa que une todas las piezas del corto. Trabaja en este equipo; no hay otro que elegir.");
-    case "escalador_corto": return `<div class="solo-final" hidden>${modelosCampo("escalado", "Escalador")}</div>`;
-    case "escalador": return filaCampo("Escalador", sel("escalador", [["esrgan", "Real-ESRGAN (rápido, 2D)"], ["seedvr2", "SeedVR2 (textura, lento)"]], datos.estilo?.escalador || CFG.escalador, "Escalador"),
-      "Qué clips acabados usar si los hay de los dos. Solo cuenta en calidad final (1080p).");
+    case "escalador_corto": return `<div class="solo-final" hidden>${filaCampo("Escalador", cajasEscalador(true), "El que lleva los clips a 1080p. Sale marcado el que va mejor con el estilo.")}</div>`;
     case "perfil": return filaCampo("Máquina", maqSel(CFG.perfil_por_defecto), "Dónde se ejecuta. Tiene que estar encendida (menú Servidores).");
     case "sin_subtitulos": return filaCampo("Subtítulos", casilla("sin_subtitulos", "No ponerlos en la imagen"), "Por defecto van grabados en la imagen; el archivo .srt se genera igual.");
     case "sin_video": return filaCampo("Imágenes", casilla("sin_video", "Usar solo los fotogramas"), "Ignora los clips y usa los fotogramas con un zoom lento: útil antes de generar el vídeo.");
@@ -522,7 +527,7 @@ function campoHTML(c, paso) {
   }
   return "";
 }
-const OPCION = { modelo: "--modelo", formato: "--formato", escalador: "--escalador",
+const OPCION = { modelo: "--modelo", modelo_imagen: "--modelo-imagen", formato: "--formato", escalador: "--escalador",
   formato_corto: "--formato", tomas_imagen: "--tomas-imagen", tomas_video: "--tomas-video",
   motor: "--motor", perfil: "--perfil", etapa_contact: "--etapa", modelo_musica: null };
 
@@ -851,17 +856,6 @@ function activarForms(c) {
     f.addEventListener("submit", (ev) => { ev.preventDefault(); lanzar(argvDe(f)); });
     ver();
   });
-}
-
-/* modelos de una etapa: los que se pueden elegir, como opciones; los fijos, solo su nombre. La ficha técnica, en el «?» */
-function modelosCampo(etapa, titulo = "Modelo") {
-  const ms = MODELOS[etapa] || [], elegibles = ms.filter((m) => m.campo), fijos = ms.filter((m) => !m.campo);
-  if (!ms.length) return "";
-  const def = elegibles[0]?.campo === "modelo" ? modeloDefecto(etapa) : elegibles[0]?.campo === "escalador" ? (datos.estilo?.escalador || CFG.escalador) : "";
-  const nombre = (m) => esc(m.n.replace(/ · \S+ (interpolar|escalar)$/, " · $1"));
-  return filaCampo(titulo, `<div class="mo-lista">${elegibles.map((m) => `<label class="mo-op"><input type="radio" name="${m.campo}" value="${esc(m.v)}" ${m.v === def ? "checked" : ""}>
-      <span><b>${nombre(m)}</b>${ayModelo([m])}<small>${esc(m.t)}</small></span></label>`).join("")}
-    ${fijos.map((m) => `<span class="mo-fijo">${elegibles.length ? "Además: " : ""}${nombre(m)}${ayModelo([m])}</span>`).join("")}</div>`);
 }
 
 // ----------------------------------------------------------- pestañas de etapa
@@ -1577,22 +1571,18 @@ sondearInfra();
 
 // ------------------------------------------------------- pestaña corto automático
 const CORTO = { gen: 0 };
-const EST_CORTO = {
-  pendiente: ["○", "pendiente"], en_curso: ["⏳", "en curso"], ok: ["✔", "hecho"], ya_hecho: ["✔", "ya estaba hecho"],
-  no_aplica: ["–", "no aplica"], error: ["✖", "error"], interrumpido: ["⚠", "interrumpido"],
-};
 const minutos = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
 
 /* opciones del corto (se recuerdan al cambiar de subpestaña): formato, versiones, modelo de vídeo y escalador */
 function opcionesCorto() {
   const o = prefs.corto || {};
   return { formato: o.formato_corto || "borrador", tomas_imagen: o.tomas_imagen || "", tomas_video: o.tomas_video || "",
-    modelo: o.modelo || CFG.modelo_video, escalador: o.escalador || datos.estilo?.escalador || CFG.escalador, perfil: o.perfil || "" };
+    modelo: o.modelo || CFG.modelo_video, modelo_imagen: o.modelo_imagen || modeloDefecto("keyframes"), escalador: o.escalador || datos.estilo?.escalador || CFG.escalador, perfil: o.perfil || "" };
 }
 
 function leerFormCorto(f) {
   prefs.corto = { formato_corto: f.formato_corto.value, tomas_imagen: f.tomas_imagen.value, tomas_video: f.tomas_video.value,
-    modelo: f.querySelector("[name=modelo]:checked")?.value || CFG.modelo_video,
+    modelo: f.querySelector("[name=modelo]:checked")?.value || CFG.modelo_video, modelo_imagen: f.modelo_imagen.value,
     escalador: f.querySelector("[name=escalador]:checked")?.value || "", perfil: f.perfil?.value || "" };
 }
 
@@ -1600,19 +1590,20 @@ function pintarCorto(c) {
   if (vista.sub === "modelos") { c.innerHTML = modelosCortoHTML(); return; }
   const slug = datos.slug, o = opcionesCorto();
   const form = formLanzar("Generar el corto entero", conEstilo(["corto", "--proyecto", slug]),
-    ["formato_corto", "tomas_imagen", "tomas_video", "modelos", "escalador_corto", "perfil"], "Generar",
+    ["formato_corto", "escalador_corto", "modelo_imagen_corto", "modelo_corto", "tomas_imagen", "tomas_video", "perfil"], "Generar",
     { etapa: "corto", desc: "Hace seguidos todos los pasos que falten y lo monta al final." });
   c.innerHTML = `${ayudaHTML(INTRO.corto)}
     <section class="paso-bloque corto">
       <div class="lanzador">${form}</div>
-      <div class="corto-plan" id="corto-plan"><p class="suave pequeño">🔎 Calculando qué hará cada paso…</p></div>
-      <div class="resultados"><div class="resultados-cab"><span class="rc-tit" id="corto-tit">Progreso por etapas</span></div><div id="corto-registro"></div></div>
+      <div class="corto-prog" id="corto-prog"><p class="suave pequeño">Calculando qué falta por hacer…</p></div>
+      <div class="resultados" id="corto-salida"></div>
     </section>`;
   const f = c.querySelector("form.lanzar");
   // restaurar lo elegido antes (al volver de otra subpestaña o tras recargar)
   f.formato_corto.value = o.formato;
   f.tomas_imagen.value = o.tomas_imagen;
   f.tomas_video.value = o.tomas_video;
+  f.modelo_imagen.value = o.modelo_imagen;
   f.querySelectorAll("[name=modelo]").forEach((r) => (r.checked = r.value === o.modelo));
   f.querySelectorAll("[name=escalador]").forEach((r) => (r.checked = r.value === o.escalador));
   if (o.perfil && f.perfil) f.perfil.value = o.perfil;
@@ -1636,88 +1627,87 @@ function pintarCorto(c) {
 }
 
 async function cargarCorto(f, seguir = false) {
-  const gen = ++CORTO.gen, g = generacion;
-  const o = opcionesCorto();
-  const q = new URLSearchParams({ formato: o.formato, tomas_imagen: o.tomas_imagen || 1, tomas_video: o.tomas_video || 0,
-    modelo: o.modelo, escalador: o.formato === "final" ? o.escalador : "", estilo: datos.estilo.id });
+  const gen = ++CORTO.gen, g = generacion, elegidas = opcionesCorto();
+  const pedir = (o) => api("GET", `/api/proyectos/${encodeURIComponent(datos.slug)}/corto?${new URLSearchParams({ formato: o.formato || "borrador", tomas_imagen: o.tomas_imagen || 1,
+    tomas_video: o.tomas_video || 0, modelo: elegidas.modelo, escalador: o.formato === "final" ? o.escalador || "" : "", estilo: datos.estilo.id })}`);
   for (;;) {
     let r;
-    try { r = await api("GET", `/api/proyectos/${encodeURIComponent(datos.slug)}/corto?${q}`); }
-    catch (e) { const p = $("#corto-plan"); if (p) p.innerHTML = `<div class="banda error pequeño">${esc(e.message)}</div>`; return; }
+    try {
+      r = await pedir(elegidas);
+      if (r.registro?.estado === "en_curso") r = await pedir(r.registro.opciones || {});  // mientras genera, cuentan las opciones con las que se lanzó
+    } catch (e) { const p = $("#corto-prog"); if (p) p.innerHTML = `<div class="banda error pequeño">${esc(e.message)}</div>`; return; }
     if (gen !== CORTO.gen || g !== generacion || !document.body.contains(f)) return;
     CORTO.ultimo = r;
-    $("#corto-plan").innerHTML = planCortoHTML(r);
-    $("#corto-tit").innerHTML = `Progreso por etapas · <span class="rc-modelo">🎞️ ${esc(NOMBRE_MODELO_VIDEO[r.modelo] || r.modelo)}</span>`;
-    $("#corto-registro").innerHTML = registroCortoHTML(r);
+    const caja = $("#corto-prog"), abiertos = new Set([...caja.querySelectorAll("details[open]")].map((d) => d.dataset.etapa));
+    caja.innerHTML = progresoCortoHTML(r);
+    caja.querySelectorAll("details").forEach((d) => { if (abiertos.has(d.dataset.etapa)) d.open = true; });
+    const salida = r.salida ? [r.salida.ruta, r.salida.mtime, r.nombre_salida].join("|") : "";
+    if ($("#corto-salida").dataset.de !== salida) {  // solo si cambia: que no se corte el vídeo que se está viendo
+      $("#corto-salida").dataset.de = salida;
+      $("#corto-salida").innerHTML = r.salida ? `<div class="resultados-cab"><span class="rc-tit">${r.salida.nombre === r.nombre_salida ? "Resultado" : "Último montaje, con otra calidad"}</span></div>${salidaHTML(r.salida, "corto automático")}` : "";
+    }
     if (!seguir || r.registro?.estado !== "en_curso") return;
     await new Promise((res) => setTimeout(res, 3000));
   }
 }
 
-function planCortoHTML(r) {
-  const filas = r.plan.map((p) => {
-    const paso = PASO[p.etapa] || { icono: "•" };
-    const que = !p.aplica ? `<span class="suave">– no aplica: ${esc(p.motivo)}</span>`
-      : p.etapa === "montaje" ? `une todo en <code>${esc(r.nombre_salida)}</code>`
-      : p.faltan === 0 ? `<span class="ok-txt">✔ ya hecho (${p.elementos})</span>`
-      : p.etapa === "acabado" ? `${p.faltan} de ${p.elementos} clip${p.elementos === 1 ? "" : "s"} por acabar`
-      : `${p.faltan} ${p.etapa === "voz" ? (p.faltan === 1 ? "frase" : "frases") : (p.faltan === 1 ? "versión" : "versiones")} de ${p.elementos} elemento${p.elementos === 1 ? "" : "s"}`;
-    return `<tr class="${p.aplica ? "" : "na"}"><td>${paso.icono}</td><td>${esc(p.nombre)}</td><td>${que}</td><td class="suave">${p.aplica && p.seg ? "≈ " + minutos(p.seg) : ""}</td></tr>`;
-  }).join("");
-  return `<div class="plan-corto"><div class="fila entre"><span class="etq-sec">Qué hará con estas opciones</span>
-      <span>⏱ total ≈ <b>${minutos(r.total_seg)}</b> <span class="suave pequeño">(estimado)</span></span></div>
-    <table>${filas}</table></div>`;
-}
-
-function registroCortoHTML(r) {
-  const reg = r.registro;
-  const sal = r.salida ? `<div class="rc-salida"><h3>Resultado</h3>${salidaHTML(r.salida, `🚀 corto automático · ${NOMBRE_MODELO_VIDEO[r.modelo] || r.modelo}`)}</div>`
-    : `<p class="vacio pequeño">Aún no hay vídeo montado con estas opciones (<code>${esc(r.nombre_salida)}</code>).</p>`;
-  if (!reg) return estadoSinRegistroHTML(r, sal);
-  const ahora = Date.now() / 1000, o = reg.opciones || {};
-  const estado = { en_curso: ["curso", "⏳ generando"], ok: ["ok", "🎉 terminado"], error: ["error", "✖ detenido por un error"],
-    interrumpido: ["pendiente", "⚠ interrumpido (cancelado o web reiniciada)"] }[reg.estado] || ["", reg.estado];
-  const dur = (reg.fin || ahora) - reg.inicio;
-  const pasos = reg.pasos.map((p) => {
-    const [ic, txt] = EST_CORTO[p.estado] || ["?", p.estado], paso = PASO[p.etapa] || { icono: "•" };
-    const vivo = r.plan.find((x) => x.etapa === p.etapa);
-    let barra = "";
-    if (p.estado === "en_curso" && p.faltan > 0 && vivo && p.etapa !== "montaje") {
-      const hechos = Math.max(0, Math.min(p.faltan, p.faltan - vivo.faltan));
-      barra = `<div class="progreso"><span style="width:${Math.round((100 * hechos) / p.faltan)}%"></span></div><span class="pequeño">${hechos} de ${p.faltan}</span>`;
-    }
-    const t = p.estado === "en_curso" ? `${minutos(ahora - p.inicio)}${p.seg_estimados ? ` de ≈ ${minutos(p.seg_estimados)}` : ""}`
-      : p.segundos != null && p.estado !== "ya_hecho" ? minutos(p.segundos) : "";
-    const lineas = p.lineas?.length && p.estado !== "ya_hecho"
-      ? `<details ${p.estado === "error" ? "open" : ""}><summary class="pequeño suave">registro</summary><pre class="log corto">${esc(p.lineas.join("\n"))}</pre></details>` : "";
-    return `<li class="rc-paso rc-${p.estado}"><span class="rc-ic" title="${esc(txt)}">${ic}</span>
-      <div class="rc-cuerpo"><div class="fila entre"><span>${paso.icono} <b>${esc(p.nombre)}</b> <span class="suave pequeño">· ${esc(txt)}${p.estado === "no_aplica" && p.motivo ? `: ${esc(p.motivo)}` : ""}</span></span>
-        <span class="suave pequeño">${t}</span></div>${barra ? `<div class="rc-barra">${barra}</div>` : ""}${lineas}</div></li>`;
-  }).join("");
-  return `<div class="rc-cab">${chip(estado[1], estado[0])}<span class="suave pequeño">última vez ${esc(hace(reg.inicio))} · ${minutos(dur)}
-      · ${esc(o.formato || "borrador")} · ${o.tomas_imagen || 1} versión/imagen · ${o.tomas_video || ""} vídeo/plano${o.escalador && o.formato === "final" ? ` · 🔍 ${esc(o.escalador)}` : ""} · 🖥️ ${esc(o.perfil || "")}</span></div>
-    <ol class="registro-corto">${pasos}</ol>${sal}`;
-}
-
-/* sin registro de ejecución con este modelo (nunca lanzado, o lanzado antes de que hubiera un registro por modelo):
-   el estado de cada paso según lo que ya hay en disco, calculado con el mismo plan que «Qué hará» */
-function estadoSinRegistroHTML(r, sal) {
-  const nombre = NOMBRE_MODELO_VIDEO[r.modelo] || r.modelo;
+/* cada paso del corto con lo que hay hecho, lo que falta y lo que tardará. Generando manda el registro de esa ejecución;
+   parado, lo que hay en disco (y del registro, solo dónde se paró y las últimas líneas) */
+function estadoPasosCorto(r) {
+  const reg = r.registro, corre = reg?.estado === "en_curso", ahora = Date.now() / 1000;
+  const faltaAlgo = r.plan.some((p) => p.aplica && p.etapa !== "montaje" && p.faltan);
+  const montado = r.salida?.nombre === r.nombre_salida;
   const pasos = r.plan.map((p) => {
-    const paso = PASO[p.etapa] || { icono: "•" };
-    const montado = p.etapa === "montaje" && r.salida;
-    const [cls, ic, txt] = !p.aplica ? ["no_aplica", "–", `no aplica: ${p.motivo}`]
-      : montado ? ["ya_hecho", "✔", "montado"]
-      : p.etapa !== "montaje" && p.faltan === 0 ? ["ya_hecho", "✔", `listo (${p.elementos})`]
-      : ["pendiente", "○", p.etapa === "montaje" ? "sin montar" : `faltan ${p.faltan}`];
-    return `<li class="rc-paso rc-${cls}"><span class="rc-ic">${ic}</span><div class="rc-cuerpo"><span>${paso.icono} <b>${esc(p.nombre)}</b>
-      <span class="suave pequeño">· ${esc(txt)}</span></span></div></li>`;
-  }).join("");
-  const listo = r.plan.every((p) => !p.aplica || (p.etapa === "montaje" ? r.salida : p.faltan === 0));
-  return `<div class="rc-cab">${chip(listo ? "✔ todo listo" : "◐ a medias", listo ? "ok" : "pendiente")}
-      <span class="suave pequeño">Estado actual según lo que hay en disco y las opciones elegidas arriba (p. ej. versiones de vídeo por plano): no hay registro de una ejecución del corto automático con ${esc(nombre)}
-      en esta variante (o es anterior a que hubiera uno por modelo). Al lanzarlo, aquí se verá su progreso paso a paso.</span></div>
-    <ol class="registro-corto">${pasos}</ol>${r.salida ? sal : ""}`;
+    const log = reg?.pasos.find((x) => x.etapa === p.etapa), monta = p.etapa === "montaje";
+    const x = { etapa: p.etapa, nombre: p.nombre, total: 0, hechos: 0, tiempo: "", lineas: [] };
+    if (!p.aplica) return { ...x, estado: "no_aplica", txt: p.motivo[0].toUpperCase() + p.motivo.slice(1) };
+    const que = QUE_SALE[p.etapa] || ["imagen", "imágenes"];
+    x.total = monta ? 1 : Math.max(p.faltan, p.elementos * (p.tomas || 1));
+    x.hechos = monta ? 0 : x.total - p.faltan;
+    if (corre) x.estado = { ok: "hecho", ya_hecho: "hecho", en_curso: "curso", error: "error", interrumpido: "error" }[log?.estado] || "pendiente";
+    else if (monta ? montado && !faltaAlgo : !p.faltan) x.estado = "hecho";
+    else x.estado = ["error", "interrumpido"].includes(log?.estado) ? "error" : x.hechos ? "parcial" : "pendiente";
+    if (x.estado === "hecho") {
+      x.txt = monta ? "Montado" : cuenta(x.total - (corre ? 0 : p.faltan), que);
+      x.hechos = x.total;
+      if (log?.estado === "ok" && log.segundos != null) x.tiempo = `tardó ${minutos(log.segundos)}`;
+    } else {
+      x.txt = monta ? (montado && !corre ? "Se volverá a montar con lo nuevo" : "Une todos los planos en un vídeo")
+        : x.hechos ? `${x.hechos} de ${cuenta(x.total, que)}` : `${p.faltan === 1 ? "Falta" : "Faltan"} ${cuenta(p.faltan, que)}`;
+      if (!monta && p.tomas > 1) x.txt += ` · ${p.tomas} versiones de cada uno`;
+      if (x.estado === "error") x.txt = `${log.estado === "error" ? "Se paró por un error" : "Se interrumpió"} · ${x.txt[0].toLowerCase()}${x.txt.slice(1)}`;
+      x.tiempo = x.estado === "curso" ? `${minutos(ahora - log.inicio)}${log.seg_estimados ? ` de ≈ ${minutos(log.seg_estimados)}` : ""}` : p.seg ? `≈ ${minutos(p.seg)}` : "";
+    }
+    if (log && ["ok", "en_curso", "error", "interrumpido"].includes(log.estado) && log.lineas?.length) x.lineas = log.lineas;
+    return x;
+  });
+  if (!corre) { const s = pasos.find((x) => ["error", "parcial", "pendiente"].includes(x.estado)); if (s) s.toca = true; }
+  return pasos;
+}
+
+const ICONO_PASO = { referencias: "referencias", vistas: "vestuario", keyframes: "fotogramas", keyframes_fin: "fotogramas", musica: "audio", voz_diseno: "voz", voz: "onda", video: "video", acabado: "acabado", montaje: "montaje" };
+const MARCA_PASO = { hecho: "✔", curso: "", parcial: "", pendiente: "", error: "!", no_aplica: "–" };
+const LEE_PASO = { hecho: "hecho", curso: "generando", parcial: "a medias", pendiente: "pendiente", error: "con problemas", no_aplica: "no hace falta" };
+
+function progresoCortoHTML(r) {
+  const reg = r.registro, corre = reg?.estado === "en_curso", pasos = estadoPasosCorto(r), cuentan = pasos.filter((p) => p.estado !== "no_aplica");
+  const hechos = cuentan.filter((p) => p.estado === "hecho").length, todo = hechos === cuentan.length, o = reg?.opciones || {};
+  const pct = (p) => (p.total ? Math.round((100 * p.hechos) / p.total) : 0);
+  const tit = corre ? "Generando el corto" : todo ? "Corto terminado" : hechos ? "Lo que falta por hacer" : "Todo por hacer";
+  const queda = todo ? "" : `<span class="cp-queda">${corre ? "Queda" : "Tardará"} <b>≈ ${minutos(r.total_seg)}</b></span>`;
+  const filas = pasos.map((p) => `<li class="cp-paso ${p.estado} ${p.toca ? "toca" : ""}">
+      <span class="cp-marca" role="img" aria-label="${LEE_PASO[p.estado]}" title="${LEE_PASO[p.estado]}">${MARCA_PASO[p.estado]}</span>
+      <span class="cp-nom">${icono(ICONO_PASO[p.etapa] || "corto")}<b>${esc(p.nombre)}</b></span>
+      <span class="cp-txt">${esc(p.txt)}</span>
+      <span class="cp-barra">${p.estado === "no_aplica" ? "" : `<i style="width:${pct(p)}%"></i>`}</span>
+      <span class="cp-t">${esc(p.tiempo)}</span>
+      ${p.lineas.length ? `<details data-etapa="${p.etapa}" ${p.estado === "error" ? "open" : ""}><summary>Ver el registro</summary><pre class="log corto">${esc(p.lineas.join("\n"))}</pre></details>` : ""}</li>`).join("");
+  const ultima = !reg ? "" : `<p class="cp-pie">${corre ? "Lanzado" : { ok: "Última vez, terminado", error: "Última vez, parado por un error", interrumpido: "Última vez, interrumpido" }[reg.estado] || "Última vez"}
+      ${esc(hace(reg.inicio))}${corre ? "" : ` · duró ${minutos((reg.fin || reg.inicio) - reg.inicio)}`} · calidad ${esc(o.formato === "estandar" ? "estándar" : o.formato || "borrador")}${o.modelo_imagen ? ` · imágenes con ${esc(NOMBRE_MODELO[o.modelo_imagen] || o.modelo_imagen)}` : ""}${o.perfil ? ` · en ${esc(o.perfil)}` : ""}</p>`;
+  return `<div class="cp-cab"><div><h3>${tit}</h3><p>${hechos} de ${cuentan.length} pasos hechos · vídeo con ${esc(NOMBRE_MODELO_VIDEO[r.modelo] || r.modelo)}</p></div>${queda}</div>
+    <div class="cp-total" aria-hidden="true">${cuentan.map((p) => `<span class="${p.estado}"><i style="width:${pct(p)}%"></i></span>`).join("")}</div>
+    <ol class="cp-lista">${filas}</ol>
+    <p class="cp-pie">${todo ? "Si vuelves a generar, solo se repite el montaje." : "Solo se genera lo que falta."} Archivo: <code>${esc(r.nombre_salida)}</code></p>${ultima}`;
 }
 
 /* subpestaña Modelos: qué modelo trabaja en cada paso con las opciones elegidas en «Generar» */
@@ -1727,7 +1717,7 @@ function modelosCortoHTML() {
     .reduce((n, i) => n + i.tomas.filter((t) => t.estado === "hecha" && t.modelo === m).length, 0);
   const secciones = [
     ...["referencias", "vistas", "keyframes", esp.keyframes_fin && "keyframes_fin"].filter(Boolean)
-      .map((e) => [e, MODELOS[e].filter((m) => m.v === modeloDefecto(e))]),
+      .map((e) => [e, MODELOS[e].filter((m) => m.v === o.modelo_imagen)]),
     ["musica", MODELOS.musica],
     conVoz ? ["voz_diseno", MODELOS.voz_diseno.filter((m) => m.v === "")] : null,
     conVoz ? ["voz", MODELOS.voz.filter((m) => !m.campo || m.v === "")] : null,
@@ -1744,7 +1734,7 @@ function modelosCortoHTML() {
         <div class="pequeño m-uso">${esc(m.uso)}</div></div>`).join("")}</div>`;
   }).join("");
   return `<p class="suave">Los modelos que usa cada paso con las opciones elegidas en <a href="#/p/${encodeURIComponent(datos.slug)}/corto.generar">Generar</a>:
-      ${chip("🏁 " + o.formato)} ${chip("🎞️ " + (NOMBRE_MODELO_VIDEO[o.modelo] || o.modelo))}${o.formato === "final" ? " " + chip("🔍 " + o.escalador) : ""}.
+      ${chip("🏁 " + o.formato)} ${chip("🖼️ " + (NOMBRE_MODELO[o.modelo_imagen] || o.modelo_imagen))} ${chip("🎞️ " + (NOMBRE_MODELO_VIDEO[o.modelo] || o.modelo))}${o.formato === "final" ? " " + chip("🔍 " + o.escalador) : ""}.
       Todo corre en local en la GPU (sin servicios de pago); el montaje, en este equipo.</p>
     <div class="mc-rejilla">${cajas}</div>
     <p class="suave pequeño">⏱ medidos en aurora (H100) con el modelo ya cargado; la primera vez se suma la carga.</p>`;

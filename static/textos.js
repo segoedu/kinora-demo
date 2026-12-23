@@ -86,7 +86,7 @@ const INTRO = {
   corto: `<b>Un solo botón para todo el corto</b>, a partir del guion ya hecho: referencias → vistas → fotogramas → música → voz →
     vídeo → montaje, una etapa detrás de otra. <b>Solo genera lo que falta</b>: lo ya hecho se aprovecha y, donde no has elegido
     versión, se usa la primera hecha (lo que hayas elegido a mano se respeta). Por defecto llega hasta el <b>borrador</b> (imágenes
-    1024×576 y vídeo 832×480, sin acabado), que es lo práctico para ver el corto entero pronto; con <b>🏁 Hasta dónde</b>
+    1024×576 y vídeo 832×480, sin acabado), que es lo práctico para ver el corto entero pronto; con <b>Calidad</b>
     puedes pedir que lo acabe en estándar (24 fps) o final (1080p); luego puedes elegir otras versiones en cada pestaña y volver a
     montar. Si una etapa falla, se para ahí: arregla el problema y vuelve a pulsar, continúa donde se quedó. La máquina
     (🖥️) tiene que estar encendida. El resultado va a <code>final/</code> como <code>&lt;proyecto&gt;-&lt;estilo&gt;_borrador_&lt;modelo&gt;.mp4</code>
