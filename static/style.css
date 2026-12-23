@@ -1675,14 +1675,17 @@ button.trab-cab { grid-template-columns: 1.6rem minmax(0, 1fr) auto 6rem 7rem 1.
 .trab-acc.fila { flex-wrap: wrap; }
 
 /* nube */
-.nube-uso { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2.4rem; margin: 0 0 1.6rem; }
-.nu-esp { flex: 0 1 26rem; } .nu-esp p { display: flex; justify-content: space-between; gap: 1rem; margin: 0 0 .45rem; font-size: .9rem; color: var(--suave); } .nu-esp b { color: var(--tinta); font-size: 1.05rem; }
+.nube-uso { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; margin: 0 0 1.6rem; }
+.nu-esp { flex: 0 1 19rem; } .nu-esp p { display: flex; justify-content: space-between; gap: 1rem; margin: 0 0 .45rem; font-size: .9rem; color: var(--suave); } .nu-esp b { color: var(--tinta); font-size: 1.05rem; }
 .nu-barra { display: block; height: 7px; border-radius: 4px; background: var(--gris-2); overflow: hidden; } .nu-barra i { display: block; height: 100%; background: var(--ok); }
 .nu-barra.ambar i { background: var(--ambar); } .nu-barra.rojo i { background: var(--mal); }
 .nu-cuenta { display: flex; align-items: center; gap: .5rem; font-size: .9rem; } .nu-cuenta .ic { width: 1.2rem; height: 1.2rem; color: var(--suave); }
-.nube-uso > button { margin-left: auto; }
+.nu-abrir { display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: none; border-radius: 6px; background: none; color: var(--azul-t); } .nu-abrir:hover { background: var(--gris-2); } .nube-uso .nu-abrir .ic { width: 1.15rem; height: 1.15rem; margin: 0; color: inherit; }
+.nu-datos { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: auto; }
+.nu-dato { display: inline-flex; align-items: center; gap: .4rem; padding: .22rem .7rem; border: 1px solid var(--linea-2); border-radius: 99px; font-size: .82rem; color: var(--suave); } .nu-dato b { color: var(--tinta); }
+.nu-dato .ic { width: 1rem; height: 1rem; } .nu-dato.n-subir .ic { color: var(--curso); } .nu-dato.n-bajar .ic { color: var(--azul-t); } .nu-dato.ok .ic { color: var(--ok); }
 .nube-tabla.tarjeta { background: none; border: none; padding: 0; }
-.nube-tabla :is(th, td):nth-child(2) { text-align: left; } .nube-tabla :is(th, td):nth-child(5) { text-align: right; } .nube-tabla td:nth-child(5) .fila { justify-content: flex-end; }
+.nube-tabla :is(th, td):nth-child(n+2) { text-align: center; } .nube-tabla td:nth-child(5) .fila { justify-content: center; }
 .nu-est { display: inline-flex; align-items: center; gap: .45rem; font-size: .88rem; } .nu-est .ic { width: 1.15rem; height: 1.15rem; }
 .nu-est.ok { color: var(--ok); } .nu-est.n-subir { color: var(--curso); } .nu-est.n-bajar { color: var(--azul-t); } .nu-est.error { color: var(--mal); }
 button.n-bajar { color: #fff; }
@@ -1706,10 +1709,11 @@ button.n-bajar { color: #fff; }
 .pv-cab:has(form) { flex-direction: column; align-items: stretch; gap: .5rem; }
 .pv-cab .hueco-otra.enlinea { margin-left: 0; }
 @media (max-width: 620px) {
+  .nu-esp { flex: 1 1 100%; } .nu-datos { margin-left: 0; }
   .disponible span:not(.led) { display: none; } .disponible { padding: .55rem; }
   .nube-tabla thead { display: none; } .nube-tabla :is(table, tbody) { display: block; }
   .nube-tabla tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .3rem .6rem; padding: .8rem 0; border-bottom: 1px solid var(--linea-2); }
-  .nube-tabla td { padding: 0; border: none; } .nube-tabla td:nth-child(1) { grid-column: 1 / -1; } .nube-tabla :is(td:nth-child(3), td:nth-child(4)) { display: none; }
+  .nube-tabla td { padding: 0; border: none; } .nube-tabla td:nth-child(2) { text-align: left; } .nube-tabla td:nth-child(5) .fila { justify-content: flex-end; } .nube-tabla td:nth-child(1) { grid-column: 1 / -1; } .nube-tabla :is(td:nth-child(3), td:nth-child(4)) { display: none; }
 }
 
 /* iconos de las subpestañas */

@@ -33,8 +33,20 @@ function cuentaHTML(n) {
   const pct = n.total ? Math.min(100, Math.round((100 * n.usado) / n.total)) : 0, nivel = pct >= 90 ? "rojo" : pct >= 75 ? "ambar" : "verde";
   return `<div class="nube-uso">
     ${n.total ? `<div class="nu-esp"><p><span><b>${gigas(Math.max(0, n.total - n.usado))}</b> libres</span><span>${gigas(n.usado)} de ${gigas(n.total)}</span></p><span class="nu-barra ${nivel}"><i style="width:${pct}%"></i></span></div>` : ""}
-    ${n.cuenta ? `<span class="nu-cuenta">${icono("referencias")}${esc(n.cuenta.email)}</span>` : ""}
-    <button class="sec" data-nube-abrir="${esc(n.cuenta?.email || "")}" title="Abre Dropbox en otra pestaña y copia el correo, por si te pide iniciar sesión">Abrir Dropbox ↗</button></div>`;
+    <span class="nu-cuenta">${n.cuenta ? `${icono("referencias")}${esc(n.cuenta.email)}` : ""}<button class="nu-abrir" data-nube-abrir="${esc(n.cuenta?.email || "")}" title="Abrir Dropbox en otra pestaña (copia el correo, por si te pide iniciar sesión)" aria-label="Abrir Dropbox en otra pestaña">${icono("abrir")}</button></span>
+    ${datosNube(n.proyectos)}</div>`;
+}
+
+/* de un vistazo: cuántos proyectos hay aquí, lo que ocupan y qué falta por subir o bajar */
+function datosNube(ps) {
+  const aqui = ps.filter((p) => p.bytes_aqui != null), hay = (...es) => ps.filter((p) => es.includes(p.estado)).length;
+  const subir = hay("solo_aqui", "sin_subir", "conflicto"), nueva = hay("nube_nueva"), fuera = hay("solo_nube");
+  const dato = (ic, txt, ayuda, cls = "") => `<span class="nu-dato ${cls}" title="${ayuda}">${icono(ic)}${txt}</span>`;
+  return `<div class="nu-datos">${dato("equipo", `<b>${aqui.length}</b> en este equipo`, "Proyectos guardados en este equipo")}
+    ${dato("disco", `<b>${gigas(aqui.reduce((t, p) => t + p.bytes_aqui, 0))}</b> en disco`, "Lo que ocupan aquí, sin contar registros ni temporales")}
+    ${subir ? dato("subir", `<b>${subir}</b> por subir`, "Sin copia en la nube o con cambios sin subir", "n-subir") : aqui.length && !nueva ? dato("hecho", "Todo subido", "Todo lo de este equipo tiene copia en la nube", "ok") : ""}
+    ${nueva ? dato("bajar", `<b>${nueva}</b> por bajar`, "La nube tiene una versión más nueva", "n-bajar") : ""}
+    ${fuera ? dato("nube", `<b>${fuera}</b> solo en la nube`, "No ocupan nada en este equipo", "n-bajar") : ""}</div>`;
 }
 
 async function vistaNube() {
